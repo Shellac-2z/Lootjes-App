@@ -7,7 +7,7 @@ import { supabase } from "@/lib/supabaseClient";
 type Lootje = {
   mijn_naam: string;
   mijn_verlanglijstje: string | null;
-  getrokken_naam: string;
+  getrokken_naam: string | null;
   getrokken_verlanglijstje: string | null;
 };
 
@@ -16,6 +16,7 @@ type Resultaat =
   | { status: "ongeldige-link" }
   | { status: "niet-gevonden" }
   | { status: "fout" }
+  | { status: "nog-niet-getrokken"; lootje: Lootje }
   | { status: "klaar"; lootje: Lootje };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -28,7 +29,8 @@ function isLootje(value: unknown): value is Lootje {
     typeof value.mijn_naam === "string" &&
     (typeof value.mijn_verlanglijstje === "string" ||
       value.mijn_verlanglijstje === null) &&
-    typeof value.getrokken_naam === "string" &&
+    (typeof value.getrokken_naam === "string" ||
+      value.getrokken_naam === null) &&
     (typeof value.getrokken_verlanglijstje === "string" ||
       value.getrokken_verlanglijstje === null)
   );
@@ -90,7 +92,11 @@ export default function LootjeResultaat({ token }: { token: string }) {
           return;
         }
 
-        setResultaat({ status: "klaar", lootje });
+        setResultaat(
+          lootje.getrokken_naam
+            ? { status: "klaar", lootje }
+            : { status: "nog-niet-getrokken", lootje }
+        );
       })
       .catch((error: unknown) => {
         if (geannuleerd) {
@@ -145,6 +151,12 @@ export default function LootjeResultaat({ token }: { token: string }) {
             Probeer opnieuw
           </button>
         </div>
+      )}
+
+      {resultaat.status === "nog-niet-getrokken" && (
+        <p className="mt-4">
+          Hoi {resultaat.lootje.mijn_naam}, de lootjes zijn nog niet getrokken.
+        </p>
       )}
 
       {resultaat.status === "klaar" && (

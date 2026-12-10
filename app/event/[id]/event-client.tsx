@@ -1,210 +1,477 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
-  bewaarEventData,
+  beheerTokenStorageKey,
   eventNaamUitId,
-  leesEventData,
-  maakDeelnemer,
-  maakTrekking,
-  useRuweEventData,
+  eventStorageKey,
+  haalEventOp,
+  importeerLokaalEvent,
+  isUuid,
+  leesLokaalEventData,
+  registreerDeelnemer,
+  trekLootjes,
+  verwijderDeelnemer,
   type EventData,
+  type LokaalEventData,
 } from "../event-data";
 
+type LaadStatus = "laden" | "klaar" | "niet-gevonden" | "fout";
+
 export default function EventClient({ eventId }: { eventId: string }) {
-  const ruweData = useRuweEventData(eventId);
+  const [eventData, setEventData] = useState<EventData | null>(null);
+  const [lokaleData, setLokaleData] = useState<LokaalEventData | null>(null);
+  const [status, setStatus] = useState<LaadStatus>("laden");
+  const [beheerToken, setBeheerToken] = useState<string | null>(null);
   const [naam, setNaam] = useState("");
   const [email, setEmail] = useState("");
   const [melding, setMelding] = useState("");
+  const [persoonlijkeToken, setPersoonlijkeToken] = useState<string | null>(null);
+  const [bezig, setBezig] = useState(false);
+  const [verversVersie, setVerversVersie] = useState(0);
 
-  let eventData: EventData;
-  try {
-    eventData = leesEventData(ruweData);
-  } catch {
-    return (
-      <main className="p-8">
-        <h1 className="text-3xl font-bold">🎁 {eventNaamUitId(eventId)}</h1>
-        <p className="mt-4" role="alert">
-          De deelnemers konden niet uit deze browser worden geladen.
-        </p>
-      </main>
-    );
-  }
+  const laadEvent = useCallback(async (isActief: () => boolean) => {
+    await Promise.resolve();
+    try {
+      const url = new URL(window.location.href);
+      const tokenUitUrl = url.searchParams.get("beheer");
+      let huidigeBeheerToken: string | null = null;
 
-  const eventNaam = eventData.naam || eventNaamUitId(eventId);
+      if (isUuid(tokenUitUrl)) {
+        huidigeBeheerToken = tokenUitUrl;
+        try {
+          window.localStorage.setItem(
+            beheerTokenStorageKey(eventId),
+            tokenUitUrl
+          );
+        } catch (error) {
+          console.error("De beheertoken kon niet lokaal worden bewaard.", error);
+        }
+        url.searchParams.delete("beheer");
+        window.history.replaceState(
+          null,
+          "",
+          `${url.pathname}${url.search}${url.hash}`
+        );
+      } else {
+        const opgeslagenToken = window.localStorage.getItem(
+          beheerTokenStorageKey(eventId)
+        );
+        huidigeBeheerToken = isUuid(opgeslagenToken) ? opgeslagenToken : null;
+      }
 
-  function registreer(event: FormEvent<HTMLFormElement>) {
+      const opgehaaldEvent = await haalEventOp(eventId, huidigeBeheerToken);
+      if (!isActief()) {
+        return;
+      }
+
+      setBeheerToken(huidigeBeheerToken);
+      if (opgehaaldEvent) {
+        setEventData(opgehaaldEvent);
+        setLokaleData(null);
+        setStatus("klaar");
+        return;
+      }
+
+      setEventData(null);
+      setLokaleData(
+        leesLokaalEventData(
+          window.localStorage.getItem(eventStorageKey(eventId))
+        )
+      );
+      setStatus("niet-gevonden");
+    } catch (error) {
+      if (!isActief()) {
+        return;
+      }
+      console.error("Het event kon niet uit Supabase worden geladen.", error);
+      setStatus("fout");
+    }
+  }, [eventId]);
+
+  useEffect(() => {
+    let actief = true;
+    void Promise.resolve().then(() => laadEvent(() => actief));
+    return () => {
+      actief = false;
+    };
+  }, [laadEvent, verversVersie]);
+
+  async function registreer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const nieuweNaam = naam.trim();
     const nieuwEmail = email.trim();
-
     if (!nieuweNaam || !nieuwEmail) {
       setMelding("Vul een naam en e-mailadres in.");
       return;
     }
 
+    setBezig(true);
+    setMelding("");
     try {
-      bewaarEventData(eventId, {
-        ...eventData,
-        deelnemers: [
-          ...eventData.deelnemers,
-          maakDeelnemer(nieuweNaam, nieuwEmail),
-        ],
-        trekking: [],
-      });
+      const token = await registreerDeelnemer(
+        eventId,
+        nieuweNaam,
+        nieuwEmail
+      );
+      setPersoonlijkeToken(token);
       setNaam("");
       setEmail("");
-      setMelding("Deelnemer toegevoegd.");
-    } catch {
-      setMelding("De deelnemer kon niet in deze browser worden opgeslagen.");
+      setMelding("Deelnemer opgeslagen in Supabase.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("De deelnemer kon niet in Supabase worden opgeslagen.", error);
+      setMelding(
+        "De deelnemer kon niet worden opgeslagen. Controleer je verbinding en probeer opnieuw."
+      );
+    } finally {
+      setBezig(false);
     }
   }
 
-  function trekLootjes() {
+  async function verwijder(deelnemerId: string) {
+    if (!beheerToken) {
+      setMelding("Beheertoegang is vereist om deelnemers te verwijderen.");
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
     try {
-      bewaarEventData(eventId, {
-        ...eventData,
-        trekking: maakTrekking(eventData.deelnemers),
-      });
-      setMelding("");
-    } catch {
-      setMelding("De trekking kon niet in deze browser worden opgeslagen.");
+      await verwijderDeelnemer(eventId, beheerToken, deelnemerId);
+      setMelding("Deelnemer verwijderd.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("De deelnemer kon niet uit Supabase worden verwijderd.", error);
+      setMelding("De deelnemer kon niet worden verwijderd.");
+    } finally {
+      setBezig(false);
     }
   }
 
-  function verwijder(deelnemerId: string) {
+  async function lootjesTrekken() {
+    if (!beheerToken) {
+      setMelding("Beheertoegang is vereist om lootjes te trekken.");
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
     try {
-      bewaarEventData(eventId, {
-        ...eventData,
-        deelnemers: eventData.deelnemers.filter(
-          (deelnemer) => deelnemer.id !== deelnemerId
-        ),
-        trekking: [],
-      });
-    } catch {
-      setMelding("De deelnemer kon niet uit deze browser worden verwijderd.");
+      await trekLootjes(eventId, beheerToken);
+      setMelding("De lootjes zijn getrokken.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("De lootjes konden niet in Supabase worden getrokken.", error);
+      setMelding("De lootjes konden niet worden getrokken.");
+    } finally {
+      setBezig(false);
     }
   }
+
+  async function importeerDeelnemers() {
+    if (!lokaleData) {
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    let importVoltooid = false;
+    try {
+      const token = await importeerLokaalEvent(
+        eventId,
+        lokaleData.naam || eventNaamUitId(eventId),
+        lokaleData.deelnemers
+      );
+      importVoltooid = true;
+      setBeheerToken(token);
+      try {
+        window.localStorage.setItem(beheerTokenStorageKey(eventId), token);
+      } catch (error) {
+        console.error("De beheertoken kon niet lokaal worden bewaard.", error);
+      }
+      const opgehaaldEvent = await haalEventOp(eventId, token);
+      if (!opgehaaldEvent) {
+        throw new Error("Het geïmporteerde event kon niet worden teruggelezen.");
+      }
+      setEventData(opgehaaldEvent);
+      setLokaleData(null);
+      setStatus("klaar");
+      setMelding("De lokale deelnemers zijn naar Supabase overgezet.");
+    } catch (error) {
+      console.error("De lokale deelnemers konden niet worden overgezet.", error);
+      if (importVoltooid) {
+        setStatus("fout");
+        setMelding(
+          "De deelnemers zijn overgezet, maar konden niet opnieuw worden geladen. Probeer het event opnieuw te laden."
+        );
+      } else {
+        setMelding(
+          "De lokale deelnemers konden niet worden overgezet. Controleer of dit event al in Supabase bestaat."
+        );
+      }
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function kopieerBeheerlink() {
+    if (!beheerToken) {
+      return;
+    }
+
+    try {
+      const link = new URL(`/event/${eventId}`, window.location.origin);
+      link.searchParams.set("beheer", beheerToken);
+      await navigator.clipboard.writeText(link.toString());
+      setMelding("Beheerlink gekopieerd. Deel deze alleen met organisatoren.");
+    } catch (error) {
+      console.error("De beheerlink kon niet worden gekopieerd.", error);
+      setMelding("De beheerlink kon niet worden gekopieerd.");
+    }
+  }
+
+  const eventNaam = eventData?.naam || eventNaamUitId(eventId);
+  const deelnemers = eventData?.deelnemers ?? [];
+  const deelnemerNaam = (id: string | null) =>
+    deelnemers.find((deelnemer) => deelnemer.id === id)?.naam ??
+    "Onbekende deelnemer";
 
   return (
     <main className="mx-auto w-full max-w-4xl p-4 sm:p-8">
-      <h1 className="break-words text-3xl font-bold sm:text-4xl">🎁 {eventNaam}</h1>
+      <h1 className="break-words text-3xl font-bold sm:text-4xl">
+        🎁 {eventNaam}
+      </h1>
       <p className="mt-1 text-gray-600">Event Registratie</p>
 
-      <form
-        onSubmit={registreer}
-        className="mt-6 flex max-w-md flex-col gap-3"
-      >
-        <input
-          className="min-h-12 rounded border p-3 text-base"
-          placeholder="Naam"
-          aria-label="Naam"
-          required
-          value={naam}
-          onChange={(e) => setNaam(e.target.value)}
-        />
+      {status === "laden" && (
+        <p className="mt-6" role="status" aria-live="polite">
+          Event laden...
+        </p>
+      )}
 
-        <input
-          className="min-h-12 rounded border p-3 text-base"
-          placeholder="E-mailadres"
-          aria-label="E-mailadres"
-          type="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-
-        <button
-          type="submit"
-          className="min-h-12 w-full rounded bg-green-600 px-6 py-3 font-semibold text-white sm:w-fit"
-        >
-          OK
-        </button>
-        <p role="status" aria-live="polite">{melding}</p>
-      </form>
-
-      <div className="mt-8">
-        <h2 className="text-2xl font-bold">Deelnemers</h2>
-
-        {eventData.deelnemers.map((deelnemer) => (
-          <div
-            key={deelnemer.id}
-            className="mt-2 flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between"
+      {status === "fout" && (
+        <div className="mt-6" role="alert">
+          <p>Het event kon niet uit Supabase worden geladen.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setStatus("laden");
+              setVerversVersie((versie) => versie + 1);
+            }}
+            className="mt-3 min-h-11 rounded border px-4 py-2"
           >
-            <div>
-              <div>{deelnemer.naam}</div>
-              <div className="text-gray-500">{deelnemer.email}</div>
-            </div>
+            Opnieuw proberen
+          </button>
+        </div>
+      )}
 
-            <button
-              onClick={() => verwijder(deelnemer.id)}
-              className="min-h-11 self-start rounded px-3 text-red-600 sm:self-auto"
-              type="button"
-            >
-              Verwijder
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <section className="mt-8">
-        <h2 className="text-2xl font-bold">Lootjes trekken</h2>
+      {status === "klaar" && (
         <button
           type="button"
-          onClick={trekLootjes}
-          disabled={eventData.deelnemers.length < 2}
-          className="mt-3 min-h-12 w-full rounded bg-blue-600 px-4 py-3 text-white disabled:cursor-not-allowed disabled:opacity-50 sm:w-fit"
+          onClick={() => {
+            setStatus("laden");
+            setVerversVersie((versie) => versie + 1);
+          }}
+          className="mt-4 min-h-11 rounded border px-4 py-2"
         >
-          Trek lootjes
+          Ververs deelnemers
         </button>
+      )}
 
-        {eventData.deelnemers.length < 2 && (
-          <p className="mt-2 text-gray-600">
-            Voeg minimaal twee deelnemers toe om lootjes te trekken.
+      {status === "niet-gevonden" && (
+        <section className="mt-6 rounded border p-4">
+          <p>
+            Dit event staat nog niet in Supabase. Open deze pagina op het
+            apparaat waarop de deelnemers oorspronkelijk zijn opgeslagen om
+            ze eenmalig over te zetten.
           </p>
-        )}
+          {lokaleData && (
+            <button
+              type="button"
+              onClick={importeerDeelnemers}
+              disabled={bezig}
+              className="mt-4 min-h-12 w-full rounded bg-blue-600 px-4 py-3 font-semibold text-white disabled:opacity-50 sm:w-fit"
+            >
+              {bezig ? "Deelnemers overzetten..." : "Zet lokale deelnemers over"}
+            </button>
+          )}
+        </section>
+      )}
 
-        {eventData.trekking.length > 0 && (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full table-fixed border-collapse text-left">
-              <thead>
-                <tr>
-                  <th scope="col" className="w-2/5 border p-2">Deelnemer</th>
-                  <th scope="col" className="w-3/5 border p-2">Uniek adres</th>
-                </tr>
-              </thead>
-              <tbody>
-                {eventData.deelnemers.map((deelnemer) => (
-                  <tr key={deelnemer.id}>
-                    <td className="border p-2">
-                      <div>{deelnemer.naam}</div>
-                      <div className="text-sm text-gray-500">{deelnemer.email}</div>
-                    </td>
-                    <td className="break-words border p-2">
-                      <Link
-                        href={`/event/${eventId}/${deelnemer.token}`}
-                        aria-label={`Open de persoonlijke uitslag van ${deelnemer.naam}`}
-                        className="inline-flex min-h-11 max-w-full items-center break-all py-2 text-blue-700 underline"
-                      >
-                        /event/{eventId}/{deelnemer.token}
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {status === "klaar" && eventData && (
+        <>
+          {eventData.isBeheerder && (
+            <button
+              type="button"
+              onClick={kopieerBeheerlink}
+              className="mt-4 min-h-11 rounded border px-4 py-2 text-sm"
+            >
+              Kopieer beheerlink voor een ander apparaat
+            </button>
+          )}
+
+          <form
+            onSubmit={registreer}
+            className="mt-6 flex max-w-md flex-col gap-3"
+          >
+            <input
+              className="min-h-12 rounded border p-3 text-base"
+              placeholder="Naam"
+              aria-label="Naam"
+              required
+              value={naam}
+              disabled={bezig || eventData.isGetrokken}
+              onChange={(e) => setNaam(e.target.value)}
+            />
+
+            <input
+              className="min-h-12 rounded border p-3 text-base"
+              placeholder="E-mailadres"
+              aria-label="E-mailadres"
+              type="email"
+              required
+              value={email}
+              disabled={bezig || eventData.isGetrokken}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+
+            <button
+              type="submit"
+              disabled={bezig || eventData.isGetrokken}
+              className="min-h-12 w-full rounded bg-green-600 px-6 py-3 font-semibold text-white disabled:opacity-50 sm:w-fit"
+            >
+              OK
+            </button>
+            {eventData.isGetrokken && (
+              <p className="text-gray-600">
+                De lootjes zijn getrokken; registreren is gesloten.
+              </p>
+            )}
+          </form>
+
+          {persoonlijkeToken && (
+            <p className="mt-4 rounded border p-3" role="status">
+              Je persoonlijke link:{" "}
+              <Link
+                href={`/event/${eventId}/${persoonlijkeToken}`}
+                className="break-all text-blue-700 underline"
+              >
+                Open jouw lootje
+              </Link>
+            </p>
+          )}
+
+          <div className="mt-8">
+            <h2 className="text-2xl font-bold">Deelnemers</h2>
+            {deelnemers.length === 0 && (
+              <p className="mt-2 text-gray-600">Er zijn nog geen deelnemers.</p>
+            )}
+
+            {deelnemers.map((deelnemer) => (
+              <div
+                key={deelnemer.id}
+                className="mt-2 flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <div>{deelnemer.naam}</div>
+                  {eventData.isBeheerder && deelnemer.email && (
+                    <div className="text-gray-500">{deelnemer.email}</div>
+                  )}
+                </div>
+
+                {eventData.isBeheerder && (
+                  <button
+                    onClick={() => void verwijder(deelnemer.id)}
+                    disabled={bezig}
+                    className="min-h-11 self-start rounded px-3 text-red-600 disabled:opacity-50 sm:self-auto"
+                    type="button"
+                  >
+                    Verwijder
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
-        )}
-      </section>
 
-      <button
-        type="button"
-        className="mt-8 min-h-12 w-full rounded bg-blue-600 px-4 py-3 text-white sm:w-fit"
-      >
-        Verstuur emails
-      </button>
+          <section className="mt-8">
+            <h2 className="text-2xl font-bold">Lootjes trekken</h2>
+            {eventData.isBeheerder ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void lootjesTrekken()}
+                  disabled={bezig || deelnemers.length < 2}
+                  className="mt-3 min-h-12 w-full rounded bg-blue-600 px-4 py-3 text-white disabled:cursor-not-allowed disabled:opacity-50 sm:w-fit"
+                >
+                  {eventData.isGetrokken ? "Trek lootjes opnieuw" : "Trek lootjes"}
+                </button>
+
+                {deelnemers.length < 2 && (
+                  <p className="mt-2 text-gray-600">
+                    Voeg minimaal twee deelnemers toe om lootjes te trekken.
+                  </p>
+                )}
+
+                {eventData.isGetrokken && (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full table-fixed border-collapse text-left">
+                      <thead>
+                        <tr>
+                          <th scope="col" className="w-2/5 border p-2">
+                            Deelnemer
+                          </th>
+                          <th scope="col" className="w-3/5 border p-2">
+                            Getrokken persoon en unieke link
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {deelnemers.map((deelnemer) => (
+                          <tr key={deelnemer.id}>
+                            <td className="border p-2">
+                              <div>{deelnemer.naam}</div>
+                              {deelnemer.email && (
+                                <div className="text-sm text-gray-500">
+                                  {deelnemer.email}
+                                </div>
+                              )}
+                            </td>
+                            <td className="break-words border p-2">
+                              <div>{deelnemerNaam(deelnemer.getrokkenId)}</div>
+                              {deelnemer.token && (
+                                <Link
+                                  href={`/event/${eventId}/${deelnemer.token}`}
+                                  aria-label={`Open de persoonlijke uitslag van ${deelnemer.naam}`}
+                                  className="inline-flex min-h-11 max-w-full items-center break-all py-2 text-blue-700 underline"
+                                >
+                                  /event/{eventId}/{deelnemer.token}
+                                </Link>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="mt-2 text-gray-600">
+                {eventData.isGetrokken
+                  ? "De lootjes zijn getrokken. Open je persoonlijke link om jouw uitslag te zien."
+                  : "De organisator trekt de lootjes zodra iedereen is geregistreerd."}
+              </p>
+            )}
+          </section>
+        </>
+      )}
+
+      <p className="mt-4" role="status" aria-live="polite">
+        {melding}
+      </p>
     </main>
   );
 }

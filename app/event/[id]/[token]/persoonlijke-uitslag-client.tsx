@@ -1,17 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import {
-  eventNaamUitId,
-  leesEventData,
-  useRuweEventData,
-} from "../../event-data";
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabaseClient";
+import { eventNaamUitId, haalEventOp } from "../../event-data";
 
 type PersoonlijkeUitslag =
+  | { status: "laden" }
   | { status: "niet-beschikbaar" }
   | { status: "nog-niet-getrokken"; naam: string }
   | { status: "klaar"; naam: string; getrokkenNaam: string }
   | { status: "fout" };
+
+type Lootje = {
+  mijn_naam: string;
+  getrokken_naam: string | null;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isLootje(value: unknown): value is Lootje {
+  return (
+    isRecord(value) &&
+    typeof value.mijn_naam === "string" &&
+    (typeof value.getrokken_naam === "string" ||
+      value.getrokken_naam === null)
+  );
+}
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default function PersoonlijkeUitslagClient({
   eventId,
@@ -20,46 +40,91 @@ export default function PersoonlijkeUitslagClient({
   eventId: string;
   token: string;
 }) {
-  const ruweData = useRuweEventData(eventId);
+  const [eventNaam, setEventNaam] = useState(eventNaamUitId(eventId));
+  const [uitslag, setUitslag] = useState<PersoonlijkeUitslag>({
+    status: "laden",
+  });
 
-  let eventNaam = eventNaamUitId(eventId);
-  let uitslag: PersoonlijkeUitslag;
-  try {
-    const data = leesEventData(ruweData);
-    eventNaam = data.naam || eventNaam;
-    const deelnemer = data.deelnemers.find(
-      (persoon) => persoon.token === token
-    );
+  useEffect(() => {
+    let geannuleerd = false;
 
-    if (!deelnemer) {
-      uitslag = { status: "niet-beschikbaar" };
-    } else {
-      const trekking = data.trekking.find(
-        (loting) => loting.deelnemerId === deelnemer.id
-      );
-      const getrokkenPersoon = data.deelnemers.find(
-        (persoon) => persoon.id === trekking?.getrokkenId
-      );
+    async function laadUitslag() {
+      if (!uuidPattern.test(token)) {
+        setUitslag({ status: "niet-beschikbaar" });
+        return;
+      }
 
-      uitslag = getrokkenPersoon
-        ? {
-            status: "klaar",
-            naam: deelnemer.naam,
-            getrokkenNaam: getrokkenPersoon.naam,
+      try {
+        const { data, error } = await supabase.rpc("bekijk_mijn_lootje", {
+          p_token: token,
+        });
+
+        if (geannuleerd) {
+          return;
+        }
+        if (error) {
+          throw new Error(error.message);
+        }
+        if (!Array.isArray(data)) {
+          throw new Error("Supabase gaf een onverwacht formaat terug.");
+        }
+        if (data.length === 0) {
+          setUitslag({ status: "niet-beschikbaar" });
+          return;
+        }
+
+        const lootje: unknown = data[0];
+        if (!isLootje(lootje)) {
+          throw new Error("Supabase gaf een ongeldige uitslag terug.");
+        }
+
+        try {
+          const event = await haalEventOp(eventId, null);
+          if (!geannuleerd && event) {
+            setEventNaam(event.naam);
           }
-        : { status: "nog-niet-getrokken", naam: deelnemer.naam };
+        } catch (error) {
+          console.error("De eventnaam kon niet uit Supabase worden geladen.", error);
+        }
+
+        if (geannuleerd) {
+          return;
+        }
+        setUitslag(
+          lootje.getrokken_naam
+            ? {
+                status: "klaar",
+                naam: lootje.mijn_naam,
+                getrokkenNaam: lootje.getrokken_naam,
+              }
+            : { status: "nog-niet-getrokken", naam: lootje.mijn_naam }
+        );
+      } catch (error) {
+        if (!geannuleerd) {
+          console.error("De persoonlijke uitslag kon niet worden opgehaald.", error);
+          setUitslag({ status: "fout" });
+        }
+      }
     }
-  } catch {
-    uitslag = { status: "fout" };
-  }
+
+    void laadUitslag();
+    return () => {
+      geannuleerd = true;
+    };
+  }, [eventId, token]);
 
   return (
     <main className="mx-auto w-full max-w-3xl p-4 sm:p-8">
       <h1 className="text-3xl font-bold sm:text-4xl">Jouw lootje</h1>
       <p className="mt-1 text-gray-600">Event: {eventNaam}</p>
+      {uitslag.status === "laden" && (
+        <p className="mt-4" role="status" aria-live="polite">
+          Je lootje wordt opgehaald...
+        </p>
+      )}
       {uitslag.status === "niet-beschikbaar" && (
         <p className="mt-4" role="alert">
-          Deze persoonlijke link is niet beschikbaar in deze browser.
+          Deze persoonlijke link is niet beschikbaar.
         </p>
       )}
       {uitslag.status === "nog-niet-getrokken" && (
@@ -75,7 +140,7 @@ export default function PersoonlijkeUitslagClient({
       )}
       {uitslag.status === "fout" && (
         <p className="mt-4" role="alert">
-          De uitslag kon niet uit deze browser worden geladen.
+          De uitslag kon niet uit Supabase worden geladen.
         </p>
       )}
       <Link

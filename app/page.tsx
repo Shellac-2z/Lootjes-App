@@ -2,14 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { bewaarEventData } from "./event/event-data";
+import {
+  beheerTokenStorageKey,
+  maakGroep,
+} from "./event/event-data";
 
 export default function Home() {
   const [eventNaam, setEventNaam] = useState("");
   const [melding, setMelding] = useState("");
+  const [bezig, setBezig] = useState(false);
   const router = useRouter();
 
-  function maakEvent(event: FormEvent<HTMLFormElement>) {
+  async function maakEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nieuweEventNaam = eventNaam.trim();
     if (!nieuweEventNaam) {
@@ -17,25 +21,39 @@ export default function Home() {
       return;
     }
 
-    const uniekeCode =
-      Math.random().toString(36).substring(2, 8);
+    const slugBasis = nieuweEventNaam
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 80)
+      .replace(/-+$/g, "");
+    const eventId = `${slugBasis || "event"}-${crypto
+      .randomUUID()
+      .replaceAll("-", "")
+      .slice(0, 8)}`;
 
-    const slug =
-      nieuweEventNaam
-        .toLowerCase()
-        .replaceAll(" ", "-");
-
-    const eventId = `${slug}-${uniekeCode}`;
-
+    setBezig(true);
     try {
-      bewaarEventData(eventId, {
-        naam: nieuweEventNaam,
-        deelnemers: [],
-        trekking: [],
-      });
-      router.push(`/event/${eventId}`);
-    } catch {
-      setMelding("Het event kon niet in deze browser worden opgeslagen.");
+      const beheerToken = await maakGroep(eventId, nieuweEventNaam);
+      try {
+        window.localStorage.setItem(
+          beheerTokenStorageKey(eventId),
+          beheerToken
+        );
+      } catch (error) {
+        console.error("De beheertoken kon niet lokaal worden bewaard.", error);
+      }
+      router.push(
+        `/event/${eventId}?beheer=${encodeURIComponent(beheerToken)}`
+      );
+    } catch (error) {
+      console.error("Het event kon niet in Supabase worden aangemaakt.", error);
+      setMelding(
+        "Het event kon niet worden aangemaakt. Controleer of de Supabase-migratie is uitgevoerd en probeer opnieuw."
+      );
+      setBezig(false);
     }
   }
 
@@ -55,6 +73,7 @@ export default function Home() {
           aria-label="Naam van het event"
           required
           value={eventNaam}
+          disabled={bezig}
           onChange={(e) =>
             setEventNaam(e.target.value)
           }
@@ -62,9 +81,10 @@ export default function Home() {
 
         <button
           type="submit"
-          className="min-h-12 w-full whitespace-nowrap rounded bg-blue-600 px-5 py-3 font-semibold text-white sm:w-auto"
+          disabled={bezig}
+          className="min-h-12 w-full whitespace-nowrap rounded bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-50 sm:w-auto"
         >
-          Nieuw Event
+          {bezig ? "Event aanmaken..." : "Nieuw Event"}
         </button>
       </form>
       <p className="mt-3" role="alert">{melding}</p>
