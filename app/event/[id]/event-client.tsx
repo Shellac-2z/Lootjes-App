@@ -11,6 +11,7 @@ import {
   isUuid,
   leesLokaalEventData,
   registreerDeelnemer,
+  stelReserveringIn,
   trekLootjes,
   verwijderDeelnemer,
   type EventData,
@@ -171,6 +172,27 @@ export default function EventClient({ eventId }: { eventId: string }) {
     }
   }
 
+  async function wijzigReservering(itemId: string, gereserveerd: boolean) {
+    setBezig(true);
+    setMelding("");
+    try {
+      await stelReserveringIn(itemId, gereserveerd);
+      setMelding(
+        gereserveerd
+          ? "Cadeau gereserveerd."
+          : "Reservering ongedaan gemaakt."
+      );
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("De reservering kon niet worden bijgewerkt.", error);
+      setMelding(
+        "De reservering kon niet worden bijgewerkt. Ververs de pagina en probeer opnieuw."
+      );
+    } finally {
+      setBezig(false);
+    }
+  }
+
   async function importeerDeelnemers() {
     if (!lokaleData) {
       return;
@@ -235,9 +257,6 @@ export default function EventClient({ eventId }: { eventId: string }) {
 
   const eventNaam = eventData?.naam || eventNaamUitId(eventId);
   const deelnemers = eventData?.deelnemers ?? [];
-  const deelnemerNaam = (id: string | null) =>
-    deelnemers.find((deelnemer) => deelnemer.id === id)?.naam ??
-    "Onbekende deelnemer";
 
   return (
     <main className="mx-auto w-full max-w-4xl p-4 sm:p-8">
@@ -375,11 +394,60 @@ export default function EventClient({ eventId }: { eventId: string }) {
                 key={deelnemer.id}
                 className="mt-2 flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <div>{deelnemer.naam}</div>
                   {eventData.isBeheerder && deelnemer.email && (
                     <div className="text-gray-500">{deelnemer.email}</div>
                   )}
+                  <section className="mt-3">
+                    <h3 className="font-semibold">Verlanglijstje</h3>
+                    {deelnemer.verlanglijst.length === 0 ? (
+                      <p className="mt-1 text-sm text-gray-600">
+                        Nog geen items toegevoegd.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 space-y-2">
+                        {deelnemer.verlanglijst.map((item) => (
+                          <li
+                            key={item.id}
+                            className={`flex flex-col gap-2 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                              item.gereserveerd
+                                ? "bg-gray-100 text-gray-500"
+                                : "bg-white"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="break-words">{item.tekst}</p>
+                              {item.gereserveerd && (
+                                <p className="mt-1 font-semibold text-red-600">
+                                  Gereserveerd
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={bezig}
+                              onClick={() =>
+                                void wijzigReservering(
+                                  item.id,
+                                  !item.gereserveerd
+                                )
+                              }
+                              className={`min-h-11 self-start rounded border px-3 text-sm disabled:opacity-50 sm:self-auto ${
+                                item.gereserveerd
+                                  ? "text-red-700"
+                                  : "text-blue-700"
+                              }`}
+                            >
+                              {item.gereserveerd
+                                ? "Maak reservering ongedaan"
+                                : "Reserveer cadeau"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
                 </div>
 
                 {eventData.isBeheerder && (
@@ -424,7 +492,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                             Deelnemer
                           </th>
                           <th scope="col" className="w-3/5 border p-2">
-                            Getrokken persoon en unieke link
+                            Unieke persoonlijke link
                           </th>
                         </tr>
                       </thead>
@@ -440,7 +508,6 @@ export default function EventClient({ eventId }: { eventId: string }) {
                               )}
                             </td>
                             <td className="break-words border p-2">
-                              <div>{deelnemerNaam(deelnemer.getrokkenId)}</div>
                               {deelnemer.token && (
                                 <Link
                                   href={`/event/${eventId}/${deelnemer.token}`}

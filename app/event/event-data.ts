@@ -23,11 +23,26 @@ export type Deelnemer = {
   token: string | null;
   naam: string;
   email: string | null;
-  getrokkenId: string | null;
+  verlanglijst: VerlanglijstItem[];
 };
 
-type DeelnemerUitRpc = Omit<Deelnemer, "getrokkenId"> & {
-  getrokken_deelnemer_id: string | null;
+export type VerlanglijstItem = {
+  id: string;
+  tekst: string;
+  volgorde: number;
+  gereserveerd: boolean;
+};
+
+export type PersoonlijkEvent = {
+  eventNaam: string;
+  mijnNaam: string;
+  getrokkenNaam: string | null;
+  mijnVerlanglijst: VerlanglijstItem[];
+  getrokkenVerlanglijst: VerlanglijstItem[];
+};
+
+type DeelnemerUitRpc = Omit<Deelnemer, "verlanglijst"> & {
+  verlanglijst: VerlanglijstItem[];
 };
 
 export type EventData = {
@@ -60,6 +75,21 @@ export function beheerTokenStorageKey(eventId: string) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isVerlanglijstItem(value: unknown): value is VerlanglijstItem {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.tekst === "string" &&
+    typeof value.volgorde === "number" &&
+    Number.isInteger(value.volgorde) &&
+    typeof value.gereserveerd === "boolean"
+  );
+}
+
+function isVerlanglijst(value: unknown): value is VerlanglijstItem[] {
+  return Array.isArray(value) && value.every(isVerlanglijstItem);
 }
 
 function isLokaleDeelnemer(value: unknown): value is LokaleDeelnemer {
@@ -111,8 +141,7 @@ function isDeelnemer(value: unknown): value is DeelnemerUitRpc {
     (typeof value.token === "string" || value.token === null) &&
     typeof value.naam === "string" &&
     (typeof value.email === "string" || value.email === null) &&
-    (typeof value.getrokken_deelnemer_id === "string" ||
-      value.getrokken_deelnemer_id === null)
+    isVerlanglijst(value.verlanglijst)
   );
 }
 
@@ -141,8 +170,30 @@ function leesEventData(value: unknown): EventData {
       naam: deelnemer.naam,
       email: deelnemer.email,
       token: deelnemer.token,
-      getrokkenId: deelnemer.getrokken_deelnemer_id,
+      verlanglijst: deelnemer.verlanglijst,
     })),
+  };
+}
+
+function leesPersoonlijkEvent(value: unknown): PersoonlijkEvent {
+  if (
+    !isRecord(value) ||
+    typeof value.event_naam !== "string" ||
+    typeof value.mijn_naam !== "string" ||
+    (typeof value.getrokken_naam !== "string" &&
+      value.getrokken_naam !== null) ||
+    !isVerlanglijst(value.mijn_verlanglijst) ||
+    !isVerlanglijst(value.getrokken_verlanglijst)
+  ) {
+    throw new Error("Supabase gaf ongeldige persoonlijke eventgegevens terug.");
+  }
+
+  return {
+    eventNaam: value.event_naam,
+    mijnNaam: value.mijn_naam,
+    getrokkenNaam: value.getrokken_naam,
+    mijnVerlanglijst: value.mijn_verlanglijst,
+    getrokkenVerlanglijst: value.getrokken_verlanglijst,
   };
 }
 
@@ -182,6 +233,51 @@ export async function haalEventOp(
     throw new Error(error.message);
   }
   return data === null ? null : leesEventData(data);
+}
+
+export async function haalPersoonlijkEventOp(
+  token: string
+): Promise<PersoonlijkEvent | null> {
+  const { data, error } = await supabase.rpc("bekijk_persoonlijk_event", {
+    p_token: token,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data === null ? null : leesPersoonlijkEvent(data);
+}
+
+export async function slaVerlanglijstOp(
+  token: string,
+  items: VerlanglijstItem[]
+) {
+  const { error } = await supabase.rpc("opslaan_verlanglijst", {
+    p_token: token,
+    p_items: items.map((item, volgorde) => ({
+      id: item.id,
+      tekst: item.tekst,
+      volgorde,
+    })),
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function stelReserveringIn(
+  itemId: string,
+  gereserveerd: boolean
+) {
+  const { error } = await supabase.rpc("stel_reservering_in", {
+    p_item_id: itemId,
+    p_gereserveerd: gereserveerd,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function importeerLokaalEvent(
