@@ -35,7 +35,7 @@ De standaard Next.js-build en lintcontrole zijn beschikbaar als `npm run build` 
 
 ## Opslag
 
-Events, deelnemers en trekkingen worden in Supabase opgeslagen en zijn daardoor via dezelfde eventlink op verschillende apparaten beschikbaar. Persoonlijke uitslaglinks gebruiken de UUID-token van een deelnemer. Deelnemers kunnen namen bekijken en registreren; alleen de organisator met de beheertoken kan e-mailadressen zien, deelnemers verwijderen of opnieuw loten.
+Events, deelnemers en trekkingen worden in Supabase opgeslagen en zijn daardoor via dezelfde eventlink op verschillende apparaten beschikbaar. Bij het aanmaken vult de organisator ook naam en e-mailadres in en wordt die automatisch als eerste deelnemer toegevoegd, met een eigen persoonlijke link. Persoonlijke uitslaglinks gebruiken de UUID-token van een deelnemer. Deelnemers kunnen namen bekijken en registreren; alleen de organisator met de beheertoken kan e-mailadressen zien, deelnemers verwijderen of opnieuw loten.
 
 Voer de SQL-migraties in `supabase/migrations/` op tijdstempelvolgorde uit in de Supabase SQL Editor voordat je de bijbehorende appversie deployt. De migraties voegen de eventopslag, verlanglijstitems en reserveringen toe en schakelen rechtstreekse tabeltoegang via de publieke API uit.
 

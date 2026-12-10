@@ -37,6 +37,10 @@ export default function EventClient({ eventId }: { eventId: string }) {
     try {
       const url = new URL(window.location.href);
       const tokenUitUrl = url.searchParams.get("beheer");
+      const persoonlijkeTokenUitUrl = url.searchParams.get("persoonlijk");
+      const geldigePersoonlijkeToken = isUuid(persoonlijkeTokenUitUrl)
+        ? persoonlijkeTokenUitUrl
+        : null;
       let huidigeBeheerToken: string | null = null;
 
       if (isUuid(tokenUitUrl)) {
@@ -49,17 +53,24 @@ export default function EventClient({ eventId }: { eventId: string }) {
         } catch (error) {
           console.error("De beheertoken kon niet lokaal worden bewaard.", error);
         }
-        url.searchParams.delete("beheer");
-        window.history.replaceState(
-          null,
-          "",
-          `${url.pathname}${url.search}${url.hash}`
-        );
       } else {
         const opgeslagenToken = window.localStorage.getItem(
           beheerTokenStorageKey(eventId)
         );
         huidigeBeheerToken = isUuid(opgeslagenToken) ? opgeslagenToken : null;
+      }
+
+      if (
+        url.searchParams.has("beheer") ||
+        url.searchParams.has("persoonlijk")
+      ) {
+        url.searchParams.delete("beheer");
+        url.searchParams.delete("persoonlijk");
+        window.history.replaceState(
+          null,
+          "",
+          `${url.pathname}${url.search}${url.hash}`
+        );
       }
 
       const opgehaaldEvent = await haalEventOp(eventId, huidigeBeheerToken);
@@ -68,6 +79,9 @@ export default function EventClient({ eventId }: { eventId: string }) {
       }
 
       setBeheerToken(huidigeBeheerToken);
+      if (geldigePersoonlijkeToken) {
+        setPersoonlijkeToken(geldigePersoonlijkeToken);
+      }
       if (opgehaaldEvent) {
         setEventData(opgehaaldEvent);
         setLokaleData(null);
@@ -413,7 +427,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                             className={`flex flex-col gap-2 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
                               item.gereserveerd
                                 ? "bg-gray-100 text-gray-500"
-                                : "bg-white"
+                                : "bg-[#FF6200] text-white"
                             }`}
                           >
                             <div className="min-w-0">
@@ -435,8 +449,8 @@ export default function EventClient({ eventId }: { eventId: string }) {
                               }
                               className={`min-h-11 self-start rounded border px-3 text-sm disabled:opacity-50 sm:self-auto ${
                                 item.gereserveerd
-                                  ? "text-red-700"
-                                  : "text-blue-700"
+                                  ? "bg-white text-red-700"
+                                  : "bg-white text-blue-700"
                               }`}
                             >
                               {item.gereserveerd

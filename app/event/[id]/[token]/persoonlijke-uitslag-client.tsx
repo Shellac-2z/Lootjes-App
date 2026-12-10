@@ -238,7 +238,7 @@ export default function PersoonlijkeUitslagClient({
                     className={`flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
                       item.gereserveerd
                         ? "bg-gray-100 text-gray-500"
-                        : "bg-white"
+                        : "bg-[#FF6200] text-white"
                     }`}
                   >
                     <div className="min-w-0 flex-1">
@@ -255,7 +255,7 @@ export default function PersoonlijkeUitslagClient({
                         disabled={bezig || index === 0}
                         onClick={() => verplaatsEenPlek(index, -1)}
                         aria-label={`Verplaats ${item.tekst} omhoog`}
-                        className="min-h-11 min-w-11 rounded border px-3 disabled:opacity-40"
+                        className="min-h-11 min-w-11 rounded border bg-white px-3 text-[#FF6200] disabled:opacity-40"
                       >
                         ↑
                       </button>
@@ -264,7 +264,7 @@ export default function PersoonlijkeUitslagClient({
                         disabled={bezig || index === items.length - 1}
                         onClick={() => verplaatsEenPlek(index, 1)}
                         aria-label={`Verplaats ${item.tekst} omlaag`}
-                        className="min-h-11 min-w-11 rounded border px-3 disabled:opacity-40"
+                        className="min-h-11 min-w-11 rounded border bg-white px-3 text-[#FF6200] disabled:opacity-40"
                       >
                         ↓
                       </button>
@@ -272,7 +272,7 @@ export default function PersoonlijkeUitslagClient({
                         type="button"
                         disabled={bezig}
                         onClick={() => verwijderItem(item.id)}
-                        className="min-h-11 rounded px-3 text-red-700 disabled:opacity-40"
+                        className="min-h-11 rounded border bg-white px-3 text-red-700 disabled:opacity-40"
                       >
                         Verwijder
                       </button>
@@ -300,7 +300,7 @@ export default function PersoonlijkeUitslagClient({
                       className={`rounded border p-3 ${
                         item.gereserveerd
                           ? "bg-gray-100 text-gray-500"
-                          : "bg-white"
+                          : "bg-[#FF6200] text-white"
                       }`}
                     >
                       <p>{item.tekst}</p>

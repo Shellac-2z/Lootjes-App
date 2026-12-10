@@ -204,20 +204,36 @@ export function isUuid(value: string | null): value is string {
   return value !== null && uuidPattern.test(value);
 }
 
-export async function maakGroep(slug: string, naam: string): Promise<string> {
-  const { data, error } = await supabase.rpc("maak_groep", {
+export async function maakGroep(
+  slug: string,
+  naam: string,
+  eigenaarNaam: string,
+  eigenaarEmail: string
+): Promise<{ beheerToken: string; persoonlijkeToken: string }> {
+  const { data, error } = await supabase.rpc("maak_groep_met_eigenaar", {
     p_slug: slug,
     p_naam: naam,
+    p_eigenaar_naam: eigenaarNaam,
+    p_eigenaar_email: eigenaarEmail,
   });
 
   if (error) {
     throw new Error(error.message);
   }
-  if (typeof data !== "string" || !uuidPattern.test(data)) {
-    throw new Error("Supabase gaf geen geldige beheertoken terug.");
+  if (
+    !isRecord(data) ||
+    typeof data.beheer_token !== "string" ||
+    !uuidPattern.test(data.beheer_token) ||
+    typeof data.persoonlijke_token !== "string" ||
+    !uuidPattern.test(data.persoonlijke_token)
+  ) {
+    throw new Error("Supabase gaf ongeldige eigenaarstokens terug.");
   }
 
-  return data;
+  return {
+    beheerToken: data.beheer_token,
+    persoonlijkeToken: data.persoonlijke_token,
+  };
 }
 
 export async function haalEventOp(
