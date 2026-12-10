@@ -29,6 +29,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Load public Supabase config from Wrangler
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          const config = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
+          const names = [
+            "NEXT_PUBLIC_SUPABASE_URL",
+            "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+          ];
+
+          for (const name of names) {
+            const value = config.vars?.[name];
+            if (typeof value !== "string" || value.length === 0) {
+              throw new Error(`Missing ${name} in wrangler.jsonc`);
+            }
+            fs.appendFileSync(process.env.GITHUB_ENV, `${name}=${value}\n`);
+          }
+          NODE
+
       - name: Lint
         run: npm run lint
 

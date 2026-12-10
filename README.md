@@ -23,6 +23,7 @@ Deze app gebruikt de OpenNext-adapter voor Cloudflare Workers. Cloudflare Pages 
 4. Push naar de productietak of start **Deploy to Cloudflare Workers** handmatig vanuit GitHub Actions.
 
 De Worker heet `lootjes-app`. Je kunt de configuratie aanpassen in `wrangler.jsonc`.
+De GitHub-workflow leest de publieke Supabase-variabelen uit dit bestand en zet ze ook tijdens `next build`; Next.js bundelt `NEXT_PUBLIC_*`-waarden namelijk in de browsercode op buildtijd.
 
 ## Cloudflare lokaal controleren
 
