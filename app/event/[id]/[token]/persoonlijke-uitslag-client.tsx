@@ -6,10 +6,12 @@ import {
   eventNaamUitId,
   haalPersoonlijkEventOp,
   isUuid,
+  persoonlijkeTokenStorageKey,
   slaVerlanglijstOp,
   type PersoonlijkEvent,
   type VerlanglijstItem,
 } from "../../event-data";
+import WishlistText from "../../wishlist-text";
 
 type PaginaStatus = "laden" | "klaar" | "niet-beschikbaar" | "fout";
 
@@ -32,6 +34,8 @@ export default function PersoonlijkeUitslagClient({
   const [melding, setMelding] = useState("");
   const [bezig, setBezig] = useState(false);
   const [sleepItemId, setSleepItemId] = useState<string | null>(null);
+  const [bewerkenItemId, setBewerkenItemId] = useState<string | null>(null);
+  const [bewerkTekst, setBewerkTekst] = useState("");
 
   useEffect(() => {
     let actief = true;
@@ -40,6 +44,15 @@ export default function PersoonlijkeUitslagClient({
       if (!isUuid(token)) {
         setStatus("niet-beschikbaar");
         return;
+      }
+
+      try {
+        window.localStorage.setItem(
+          persoonlijkeTokenStorageKey(eventId),
+          token
+        );
+      } catch (error) {
+        console.error("De persoonlijke token kon niet lokaal worden bewaard.", error);
       }
 
       try {
@@ -66,7 +79,7 @@ export default function PersoonlijkeUitslagClient({
     return () => {
       actief = false;
     };
-  }, [token]);
+  }, [eventId, token]);
 
   async function bewaarLijst(nieuweItems: VerlanglijstItem[]) {
     setBezig(true);
@@ -104,7 +117,7 @@ export default function PersoonlijkeUitslagClient({
         id: crypto.randomUUID(),
         tekst,
         volgorde: items.length,
-        gereserveerd: false,
+        gereserveerd: null,
       },
     ]);
     if (opgeslagen) {
@@ -115,6 +128,22 @@ export default function PersoonlijkeUitslagClient({
   function verwijderItem(itemId: string) {
     const overgeblevenItems = items.filter((item) => item.id !== itemId);
     void bewaarLijst(overgeblevenItems);
+  }
+
+  async function bewaarItemWijziging(itemId: string) {
+    const tekst = bewerkTekst.trim();
+    if (!tekst || tekst.length > 300) {
+      setMelding("Vul een item in van maximaal 300 tekens.");
+      return;
+    }
+
+    const nieuweItems = items.map((item) =>
+      item.id === itemId ? { ...item, tekst } : item
+    );
+    if (await bewaarLijst(nieuweItems)) {
+      setBewerkenItemId(null);
+      setBewerkTekst("");
+    }
   }
 
   function verplaatsItem(vanId: string, naarId: string) {
@@ -182,7 +211,7 @@ export default function PersoonlijkeUitslagClient({
             <h2 className="text-2xl font-bold">Jouw verlanglijstje</h2>
             <p className="mt-1 text-gray-600">
               Sleep items om de volgorde te veranderen of gebruik de
-              pijltjes.
+              pijltjes. Reserveringsstatussen van je eigen items zijn verborgen.
             </p>
 
             <form
@@ -242,7 +271,49 @@ export default function PersoonlijkeUitslagClient({
                     }`}
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="break-words">{item.tekst}</p>
+                      {bewerkenItemId === item.id ? (
+                        <form
+                          className="flex flex-col gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void bewaarItemWijziging(item.id);
+                          }}
+                        >
+                          <input
+                            autoFocus
+                            className="min-h-11 w-full rounded border p-2 text-base text-gray-900"
+                            aria-label="Verlanglijstitem aanpassen"
+                            maxLength={300}
+                            value={bewerkTekst}
+                            disabled={bezig}
+                            onChange={(event) =>
+                              setBewerkTekst(event.target.value)
+                            }
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="submit"
+                              disabled={bezig}
+                              className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                            >
+                              Opslaan
+                            </button>
+                            <button
+                              type="button"
+                              disabled={bezig}
+                              onClick={() => {
+                                setBewerkenItemId(null);
+                                setBewerkTekst("");
+                              }}
+                              className="min-h-11 rounded border bg-white px-3 text-gray-700 disabled:opacity-40"
+                            >
+                              Annuleren
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <WishlistText text={item.tekst} />
+                      )}
                       {item.gereserveerd && (
                         <p className="mt-1 font-semibold text-red-600">
                           Gereserveerd
@@ -268,6 +339,19 @@ export default function PersoonlijkeUitslagClient({
                       >
                         ↓
                       </button>
+                      {bewerkenItemId !== item.id && (
+                        <button
+                          type="button"
+                          disabled={bezig}
+                          onClick={() => {
+                            setBewerkenItemId(item.id);
+                            setBewerkTekst(item.tekst);
+                          }}
+                          className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                        >
+                          Aanpassen
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={bezig}
@@ -303,7 +387,7 @@ export default function PersoonlijkeUitslagClient({
                           : "bg-[#FF6200] text-white"
                       }`}
                     >
-                      <p>{item.tekst}</p>
+                      <WishlistText text={item.tekst} />
                       {item.gereserveerd && (
                         <p className="mt-1 font-semibold text-red-600">
                           Gereserveerd
@@ -322,7 +406,7 @@ export default function PersoonlijkeUitslagClient({
         {bezig ? "Bezig met opslaan..." : melding}
       </p>
       <Link
-        href={`/event/${eventId}`}
+        href={`/event/${eventId}?persoonlijk=${encodeURIComponent(token)}`}
         className="mt-6 inline-flex min-h-11 items-center py-2 text-blue-700 underline"
       >
         Terug naar het event

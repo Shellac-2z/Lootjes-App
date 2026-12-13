@@ -10,13 +10,21 @@ import {
   importeerLokaalEvent,
   isUuid,
   leesLokaalEventData,
+  persoonlijkeTokenStorageKey,
   registreerDeelnemer,
   stelReserveringIn,
+  stelKinderReserveringIn,
   trekLootjes,
+  voegKindItemToe,
+  voegKindToe as maakKindAan,
+  wijzigKindItem,
   verwijderDeelnemer,
+  verwijderKind,
+  verwijderKindItem,
   type EventData,
   type LokaalEventData,
 } from "../event-data";
+import WishlistText from "../wishlist-text";
 
 type LaadStatus = "laden" | "klaar" | "niet-gevonden" | "fout";
 
@@ -29,6 +37,14 @@ export default function EventClient({ eventId }: { eventId: string }) {
   const [email, setEmail] = useState("");
   const [melding, setMelding] = useState("");
   const [persoonlijkeToken, setPersoonlijkeToken] = useState<string | null>(null);
+  const [kindNaam, setKindNaam] = useState("");
+  const [nieuweKinderItems, setNieuweKinderItems] = useState<
+    Record<string, string>
+  >({});
+  const [bewerkenKindItemId, setBewerkenKindItemId] = useState<string | null>(
+    null
+  );
+  const [bewerkKindItemTekst, setBewerkKindItemTekst] = useState("");
   const [bezig, setBezig] = useState(false);
   const [verversVersie, setVerversVersie] = useState(0);
 
@@ -38,7 +54,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
       const url = new URL(window.location.href);
       const tokenUitUrl = url.searchParams.get("beheer");
       const persoonlijkeTokenUitUrl = url.searchParams.get("persoonlijk");
-      const geldigePersoonlijkeToken = isUuid(persoonlijkeTokenUitUrl)
+      let huidigePersoonlijkeToken = isUuid(persoonlijkeTokenUitUrl)
         ? persoonlijkeTokenUitUrl
         : null;
       let huidigeBeheerToken: string | null = null;
@@ -60,6 +76,27 @@ export default function EventClient({ eventId }: { eventId: string }) {
         huidigeBeheerToken = isUuid(opgeslagenToken) ? opgeslagenToken : null;
       }
 
+      if (huidigePersoonlijkeToken) {
+        try {
+          window.localStorage.setItem(
+            persoonlijkeTokenStorageKey(eventId),
+            huidigePersoonlijkeToken
+          );
+        } catch (error) {
+          console.error(
+            "De persoonlijke token kon niet lokaal worden bewaard.",
+            error
+          );
+        }
+      } else {
+        const opgeslagenPersoonlijkeToken = window.localStorage.getItem(
+          persoonlijkeTokenStorageKey(eventId)
+        );
+        huidigePersoonlijkeToken = isUuid(opgeslagenPersoonlijkeToken)
+          ? opgeslagenPersoonlijkeToken
+          : null;
+      }
+
       if (
         url.searchParams.has("beheer") ||
         url.searchParams.has("persoonlijk")
@@ -73,15 +110,32 @@ export default function EventClient({ eventId }: { eventId: string }) {
         );
       }
 
-      const opgehaaldEvent = await haalEventOp(eventId, huidigeBeheerToken);
+      const opgehaaldEvent = await haalEventOp(
+        eventId,
+        huidigeBeheerToken,
+        huidigePersoonlijkeToken
+      );
       if (!isActief()) {
         return;
       }
 
-      setBeheerToken(huidigeBeheerToken);
-      if (geldigePersoonlijkeToken) {
-        setPersoonlijkeToken(geldigePersoonlijkeToken);
+      const bevestigdPersoonlijkeToken =
+        opgehaaldEvent?.reserveringenZichtbaar
+          ? huidigePersoonlijkeToken
+          : null;
+      if (huidigePersoonlijkeToken && !bevestigdPersoonlijkeToken) {
+        try {
+          window.localStorage.removeItem(persoonlijkeTokenStorageKey(eventId));
+        } catch (error) {
+          console.error(
+            "De ongeldige persoonlijke token kon niet lokaal worden verwijderd.",
+            error
+          );
+        }
       }
+
+      setBeheerToken(huidigeBeheerToken);
+      setPersoonlijkeToken(bevestigdPersoonlijkeToken);
       if (opgehaaldEvent) {
         setEventData(opgehaaldEvent);
         setLokaleData(null);
@@ -125,22 +179,50 @@ export default function EventClient({ eventId }: { eventId: string }) {
 
     setBezig(true);
     setMelding("");
+    let registratieVoltooid = false;
     try {
       const token = await registreerDeelnemer(
         eventId,
         nieuweNaam,
         nieuwEmail
       );
+      registratieVoltooid = true;
       setPersoonlijkeToken(token);
+      try {
+        window.localStorage.setItem(
+          persoonlijkeTokenStorageKey(eventId),
+          token
+        );
+      } catch (error) {
+        console.error("De persoonlijke token kon niet lokaal worden bewaard.", error);
+      }
+      const opgehaaldEvent = await haalEventOp(
+        eventId,
+        beheerToken,
+        token
+      );
+      if (!opgehaaldEvent) {
+        throw new Error("Het event kon na registratie niet worden teruggelezen.");
+      }
+      setEventData(opgehaaldEvent);
       setNaam("");
       setEmail("");
       setMelding("Deelnemer opgeslagen in Supabase.");
-      setVerversVersie((versie) => versie + 1);
     } catch (error) {
-      console.error("De deelnemer kon niet in Supabase worden opgeslagen.", error);
-      setMelding(
-        "De deelnemer kon niet worden opgeslagen. Controleer je verbinding en probeer opnieuw."
-      );
+      if (registratieVoltooid) {
+        console.error(
+          "De deelnemer is opgeslagen, maar het event kon niet worden vernieuwd.",
+          error
+        );
+        setMelding(
+          "De deelnemer is opgeslagen, maar de pagina kon niet worden vernieuwd. Ververs om de wijzigingen te laden."
+        );
+      } else {
+        console.error("De deelnemer kon niet in Supabase worden opgeslagen.", error);
+        setMelding(
+          "De deelnemer kon niet worden opgeslagen. Controleer je verbinding en probeer opnieuw."
+        );
+      }
     } finally {
       setBezig(false);
     }
@@ -187,10 +269,15 @@ export default function EventClient({ eventId }: { eventId: string }) {
   }
 
   async function wijzigReservering(itemId: string, gereserveerd: boolean) {
+    if (!persoonlijkeToken) {
+      setMelding("Open je persoonlijke link om een cadeau te reserveren.");
+      return;
+    }
+
     setBezig(true);
     setMelding("");
     try {
-      await stelReserveringIn(itemId, gereserveerd);
+      await stelReserveringIn(itemId, gereserveerd, persoonlijkeToken);
       setMelding(
         gereserveerd
           ? "Cadeau gereserveerd."
@@ -202,6 +289,156 @@ export default function EventClient({ eventId }: { eventId: string }) {
       setMelding(
         "De reservering kon niet worden bijgewerkt. Ververs de pagina en probeer opnieuw."
       );
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function voegKindToe(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!persoonlijkeToken) {
+      setMelding("Open je persoonlijke link om een kind toe te voegen.");
+      return;
+    }
+
+    const nieuweKindNaam = kindNaam.trim();
+    if (!nieuweKindNaam || nieuweKindNaam.length > 120) {
+      setMelding("Vul een naam in van maximaal 120 tekens.");
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    try {
+      await maakKindAan(eventId, persoonlijkeToken, nieuweKindNaam);
+      setKindNaam("");
+      setMelding("Kinderverlanglijst toegevoegd.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("Het kind kon niet worden toegevoegd.", error);
+      setMelding("Het kind kon niet worden toegevoegd. Probeer opnieuw.");
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function verwijderKindVanEvent(kindId: string) {
+    if (!persoonlijkeToken) {
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    try {
+      await verwijderKind(kindId, persoonlijkeToken);
+      setMelding("Kinderverlanglijst verwijderd.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("Het kind kon niet worden verwijderd.", error);
+      setMelding("Het kind kon niet worden verwijderd.");
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function voegKinderItemToe(
+    event: FormEvent<HTMLFormElement>,
+    kindId: string
+  ) {
+    event.preventDefault();
+    if (!persoonlijkeToken) {
+      setMelding("Open je persoonlijke link om een item toe te voegen.");
+      return;
+    }
+
+    const tekst = (nieuweKinderItems[kindId] ?? "").trim();
+    if (!tekst || tekst.length > 300) {
+      setMelding("Vul een item in van maximaal 300 tekens.");
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    try {
+      await voegKindItemToe(kindId, persoonlijkeToken, tekst);
+      setNieuweKinderItems((huidig) => ({ ...huidig, [kindId]: "" }));
+      setMelding("Item toegevoegd aan het kinderverlanglijstje.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("Het kinderwensitem kon niet worden toegevoegd.", error);
+      setMelding("Het item kon niet worden toegevoegd. Probeer opnieuw.");
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function bewaarKinderItem(itemId: string) {
+    if (!persoonlijkeToken) {
+      return;
+    }
+    const tekst = bewerkKindItemTekst.trim();
+    if (!tekst || tekst.length > 300) {
+      setMelding("Vul een item in van maximaal 300 tekens.");
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    try {
+      await wijzigKindItem(itemId, persoonlijkeToken, tekst);
+      setBewerkenKindItemId(null);
+      setBewerkKindItemTekst("");
+      setMelding("Item bijgewerkt.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("Het kinderwensitem kon niet worden aangepast.", error);
+      setMelding("Het item kon niet worden aangepast.");
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function verwijderKinderItem(itemId: string) {
+    if (!persoonlijkeToken) {
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    try {
+      await verwijderKindItem(itemId, persoonlijkeToken);
+      setMelding("Item verwijderd.");
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("Het kinderwensitem kon niet worden verwijderd.", error);
+      setMelding("Het item kon niet worden verwijderd.");
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function wijzigKinderReservering(
+    itemId: string,
+    gereserveerd: boolean
+  ) {
+    if (!persoonlijkeToken) {
+      setMelding("Open je persoonlijke link om een cadeau te reserveren.");
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    try {
+      await stelKinderReserveringIn(itemId, gereserveerd, persoonlijkeToken);
+      setMelding(
+        gereserveerd
+          ? "Cadeau gereserveerd."
+          : "Reservering ongedaan gemaakt."
+      );
+      setVerversVersie((versie) => versie + 1);
+    } catch (error) {
+      console.error("De kinderreservering kon niet worden bijgewerkt.", error);
+      setMelding("De reservering kon niet worden bijgewerkt.");
     } finally {
       setBezig(false);
     }
@@ -228,7 +465,11 @@ export default function EventClient({ eventId }: { eventId: string }) {
       } catch (error) {
         console.error("De beheertoken kon niet lokaal worden bewaard.", error);
       }
-      const opgehaaldEvent = await haalEventOp(eventId, token);
+      const opgehaaldEvent = await haalEventOp(
+        eventId,
+        token,
+        persoonlijkeToken
+      );
       if (!opgehaaldEvent) {
         throw new Error("Het geïmporteerde event kon niet worden teruggelezen.");
       }
@@ -336,6 +577,13 @@ export default function EventClient({ eventId }: { eventId: string }) {
 
       {status === "klaar" && eventData && (
         <>
+          {!eventData.reserveringenZichtbaar && (
+            <p className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-amber-950">
+              Open je persoonlijke link om reserveringen te bekijken of te
+              wijzigen en om kinderverlanglijstjes te beheren.
+            </p>
+          )}
+
           {eventData.isBeheerder && (
             <button
               type="button"
@@ -385,7 +633,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
             )}
           </form>
 
-          {persoonlijkeToken && (
+          {persoonlijkeToken && !eventData.isBeheerder && (
             <p className="mt-4 rounded border p-3" role="status">
               Je persoonlijke link:{" "}
               <Link
@@ -425,38 +673,46 @@ export default function EventClient({ eventId }: { eventId: string }) {
                           <li
                             key={item.id}
                             className={`flex flex-col gap-2 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
-                              item.gereserveerd
+                              item.gereserveerd === true
                                 ? "bg-gray-100 text-gray-500"
                                 : "bg-[#FF6200] text-white"
                             }`}
                           >
                             <div className="min-w-0">
-                              <p className="break-words">{item.tekst}</p>
-                              {item.gereserveerd && (
+                              <WishlistText text={item.tekst} />
+                              {item.gereserveerd === true && (
                                 <p className="mt-1 font-semibold text-red-600">
                                   Gereserveerd
                                 </p>
                               )}
+                              {item.gereserveerd === null &&
+                                eventData.reserveringenZichtbaar && (
+                                  <p className="mt-1 text-sm font-medium">
+                                    Reserveringsstatus verborgen
+                                  </p>
+                                )}
                             </div>
-                            <button
-                              type="button"
-                              disabled={bezig}
-                              onClick={() =>
-                                void wijzigReservering(
-                                  item.id,
-                                  !item.gereserveerd
-                                )
-                              }
-                              className={`min-h-11 self-start rounded border px-3 text-sm disabled:opacity-50 sm:self-auto ${
-                                item.gereserveerd
-                                  ? "bg-white text-red-700"
-                                  : "bg-white text-blue-700"
-                              }`}
-                            >
-                              {item.gereserveerd
-                                ? "Maak reservering ongedaan"
-                                : "Reserveer cadeau"}
-                            </button>
+                            {item.gereserveerd !== null && (
+                              <button
+                                type="button"
+                                disabled={bezig || !persoonlijkeToken}
+                                onClick={() =>
+                                  void wijzigReservering(
+                                    item.id,
+                                    item.gereserveerd !== true
+                                  )
+                                }
+                                className={`min-h-11 self-start rounded border bg-white px-3 text-sm disabled:opacity-50 sm:self-auto ${
+                                  item.gereserveerd
+                                    ? "text-red-700"
+                                    : "text-blue-700"
+                                }`}
+                              >
+                                {item.gereserveerd
+                                  ? "Maak reservering ongedaan"
+                                  : "Reserveer cadeau"}
+                              </button>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -477,6 +733,227 @@ export default function EventClient({ eventId }: { eventId: string }) {
               </div>
             ))}
           </div>
+
+          <section className="mt-8">
+            <h2 className="text-2xl font-bold">Kinderverlanglijstjes</h2>
+            <p className="mt-1 text-gray-600">
+              Alle deelnemers kunnen kinderen en wensen toevoegen. Alleen de
+              maker kan een item aanpassen of verwijderen.
+            </p>
+
+            <form
+              onSubmit={voegKindToe}
+              className="mt-4 flex max-w-md flex-col gap-3 sm:flex-row"
+            >
+              <input
+                className="min-h-12 min-w-0 flex-1 rounded border p-3 text-base"
+                placeholder="Naam van het kind"
+                aria-label="Naam van het kind"
+                maxLength={120}
+                required
+                value={kindNaam}
+                disabled={bezig || !persoonlijkeToken}
+                onChange={(event) => setKindNaam(event.target.value)}
+              />
+              <button
+                type="submit"
+                disabled={bezig || !persoonlijkeToken}
+                className="min-h-12 rounded bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-50"
+              >
+                Kind toevoegen
+              </button>
+            </form>
+
+            {eventData.kinderen.length === 0 ? (
+              <p className="mt-4 text-gray-600">
+                Er zijn nog geen kinderen toegevoegd.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-4">
+                {eventData.kinderen.map((kind) => (
+                  <article key={kind.id} className="rounded border p-4">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <h3 className="text-xl font-semibold">{kind.naam}</h3>
+                      {kind.magBeheren && (
+                        <button
+                          type="button"
+                          disabled={bezig}
+                          onClick={() => void verwijderKindVanEvent(kind.id)}
+                          className="min-h-11 self-start rounded px-3 text-red-700 disabled:opacity-50 sm:self-auto"
+                        >
+                          Verwijder kind
+                        </button>
+                      )}
+                    </div>
+
+                    <form
+                      onSubmit={(event) =>
+                        void voegKinderItemToe(event, kind.id)
+                      }
+                      className="mt-3 flex flex-col gap-2 sm:flex-row"
+                    >
+                      <input
+                        className="min-h-11 min-w-0 flex-1 rounded border p-2 text-base"
+                        placeholder="Nieuw cadeau-idee"
+                        aria-label={`Nieuw item voor ${kind.naam}`}
+                        maxLength={300}
+                        value={nieuweKinderItems[kind.id] ?? ""}
+                        disabled={bezig || !persoonlijkeToken}
+                        onChange={(event) =>
+                          setNieuweKinderItems((huidig) => ({
+                            ...huidig,
+                            [kind.id]: event.target.value,
+                          }))
+                        }
+                      />
+                      <button
+                        type="submit"
+                        disabled={
+                          bezig ||
+                          !persoonlijkeToken ||
+                          !(nieuweKinderItems[kind.id] ?? "").trim()
+                        }
+                        className="min-h-11 rounded bg-blue-600 px-4 font-semibold text-white disabled:opacity-50"
+                      >
+                        Item toevoegen
+                      </button>
+                    </form>
+
+                    {kind.verlanglijst.length === 0 ? (
+                      <p className="mt-3 text-sm text-gray-600">
+                        Nog geen items toegevoegd.
+                      </p>
+                    ) : (
+                      <ul className="mt-3 space-y-2">
+                        {kind.verlanglijst.map((item) => {
+                          const isGereserveerd = item.gereserveerd === true;
+                          return (
+                            <li
+                              key={item.id}
+                              className={`flex flex-col gap-2 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                                isGereserveerd
+                                  ? "bg-gray-100 text-gray-500"
+                                  : "bg-[#FF6200] text-white"
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                {bewerkenKindItemId === item.id ? (
+                                  <form
+                                    className="flex flex-col gap-2"
+                                    onSubmit={(event) => {
+                                      event.preventDefault();
+                                      void bewaarKinderItem(item.id);
+                                    }}
+                                  >
+                                    <input
+                                      autoFocus
+                                      className="min-h-11 rounded border p-2 text-base text-gray-900"
+                                      aria-label="Kinderwensitem aanpassen"
+                                      maxLength={300}
+                                      value={bewerkKindItemTekst}
+                                      disabled={bezig}
+                                      onChange={(event) =>
+                                        setBewerkKindItemTekst(
+                                          event.target.value
+                                        )
+                                      }
+                                    />
+                                    <div className="flex flex-wrap gap-2">
+                                      <button
+                                        type="submit"
+                                        disabled={bezig}
+                                        className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                                      >
+                                        Opslaan
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={bezig}
+                                        onClick={() => {
+                                          setBewerkenKindItemId(null);
+                                          setBewerkKindItemTekst("");
+                                        }}
+                                        className="min-h-11 rounded border bg-white px-3 text-gray-700 disabled:opacity-40"
+                                      >
+                                        Annuleren
+                                      </button>
+                                    </div>
+                                  </form>
+                                ) : (
+                                  <WishlistText text={item.tekst} />
+                                )}
+                                {isGereserveerd && (
+                                  <p className="mt-1 font-semibold text-red-600">
+                                    Gereserveerd
+                                  </p>
+                                )}
+                                {item.gereserveerd === null &&
+                                  eventData.reserveringenZichtbaar && (
+                                    <p className="mt-1 text-sm font-medium">
+                                      Reserveringsstatus verborgen
+                                    </p>
+                                  )}
+                              </div>
+
+                              <div className="flex flex-wrap gap-2">
+                                {bewerkenKindItemId !== item.id &&
+                                  item.magBewerken && (
+                                    <button
+                                      type="button"
+                                      disabled={bezig}
+                                      onClick={() => {
+                                        setBewerkenKindItemId(item.id);
+                                        setBewerkKindItemTekst(item.tekst);
+                                      }}
+                                      className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                                    >
+                                      Aanpassen
+                                    </button>
+                                  )}
+                                {item.magVerwijderen && (
+                                  <button
+                                    type="button"
+                                    disabled={bezig}
+                                    onClick={() =>
+                                      void verwijderKinderItem(item.id)
+                                    }
+                                    className="min-h-11 rounded border bg-white px-3 text-red-700 disabled:opacity-40"
+                                  >
+                                    Verwijder
+                                  </button>
+                                )}
+                                {item.gereserveerd !== null && (
+                                  <button
+                                    type="button"
+                                    disabled={bezig || !persoonlijkeToken}
+                                    onClick={() =>
+                                      void wijzigKinderReservering(
+                                        item.id,
+                                        !isGereserveerd
+                                      )
+                                    }
+                                    className={`min-h-11 rounded border bg-white px-3 text-sm disabled:opacity-50 ${
+                                      isGereserveerd
+                                        ? "text-red-700"
+                                        : "text-blue-700"
+                                    }`}
+                                  >
+                                    {isGereserveerd
+                                      ? "Maak reservering ongedaan"
+                                      : "Reserveer cadeau"}
+                                  </button>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
 
           <section className="mt-8">
             <h2 className="text-2xl font-bold">Lootjes trekken</h2>

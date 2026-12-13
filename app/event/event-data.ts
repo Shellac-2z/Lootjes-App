@@ -30,7 +30,19 @@ export type VerlanglijstItem = {
   id: string;
   tekst: string;
   volgorde: number;
-  gereserveerd: boolean;
+  gereserveerd: boolean | null;
+};
+
+export type KinderVerlanglijstItem = VerlanglijstItem & {
+  magBewerken: boolean;
+  magVerwijderen: boolean;
+};
+
+export type KindVerlanglijst = {
+  id: string;
+  naam: string;
+  magBeheren: boolean;
+  verlanglijst: KinderVerlanglijstItem[];
 };
 
 export type PersoonlijkEvent = {
@@ -45,13 +57,27 @@ type DeelnemerUitRpc = Omit<Deelnemer, "verlanglijst"> & {
   verlanglijst: VerlanglijstItem[];
 };
 
+type KinderVerlanglijstItemUitRpc = VerlanglijstItem & {
+  mag_bewerken: boolean;
+  mag_verwijderen: boolean;
+};
+
+type KindVerlanglijstUitRpc = {
+  id: string;
+  naam: string;
+  mag_beheren: boolean;
+  verlanglijst: KinderVerlanglijstItemUitRpc[];
+};
+
 export type EventData = {
   id: string;
   slug: string;
   naam: string;
   isGetrokken: boolean;
   isBeheerder: boolean;
+  reserveringenZichtbaar: boolean;
   deelnemers: Deelnemer[];
+  kinderen: KindVerlanglijst[];
 };
 
 export function eventNaamUitId(eventId: string) {
@@ -73,6 +99,10 @@ export function beheerTokenStorageKey(eventId: string) {
   return `lootjes-beheer:${eventId}`;
 }
 
+export function persoonlijkeTokenStorageKey(eventId: string) {
+  return `lootjes-persoonlijk:${eventId}`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -84,7 +114,7 @@ function isVerlanglijstItem(value: unknown): value is VerlanglijstItem {
     typeof value.tekst === "string" &&
     typeof value.volgorde === "number" &&
     Number.isInteger(value.volgorde) &&
-    typeof value.gereserveerd === "boolean"
+    (typeof value.gereserveerd === "boolean" || value.gereserveerd === null)
   );
 }
 
@@ -145,6 +175,33 @@ function isDeelnemer(value: unknown): value is DeelnemerUitRpc {
   );
 }
 
+function isKindVerlanglijstItem(
+  value: unknown
+): value is KinderVerlanglijstItemUitRpc {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.tekst === "string" &&
+    typeof value.volgorde === "number" &&
+    Number.isInteger(value.volgorde) &&
+    (typeof value.gereserveerd === "boolean" ||
+      value.gereserveerd === null) &&
+    typeof value.mag_bewerken === "boolean" &&
+    typeof value.mag_verwijderen === "boolean"
+  );
+}
+
+function isKindVerlanglijst(value: unknown): value is KindVerlanglijstUitRpc {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.naam === "string" &&
+    typeof value.mag_beheren === "boolean" &&
+    Array.isArray(value.verlanglijst) &&
+    value.verlanglijst.every(isKindVerlanglijstItem)
+  );
+}
+
 function leesEventData(value: unknown): EventData {
   if (
     !isRecord(value) ||
@@ -153,8 +210,11 @@ function leesEventData(value: unknown): EventData {
     typeof value.naam !== "string" ||
     typeof value.is_getrokken !== "boolean" ||
     typeof value.is_beheerder !== "boolean" ||
+    typeof value.reserveringen_zichtbaar !== "boolean" ||
     !Array.isArray(value.deelnemers) ||
-    !value.deelnemers.every(isDeelnemer)
+    !value.deelnemers.every(isDeelnemer) ||
+    !Array.isArray(value.kinderen) ||
+    !value.kinderen.every(isKindVerlanglijst)
   ) {
     throw new Error("Supabase gaf ongeldige eventgegevens terug.");
   }
@@ -165,12 +225,26 @@ function leesEventData(value: unknown): EventData {
     naam: value.naam,
     isGetrokken: value.is_getrokken,
     isBeheerder: value.is_beheerder,
+    reserveringenZichtbaar: value.reserveringen_zichtbaar,
     deelnemers: value.deelnemers.map((deelnemer) => ({
       id: deelnemer.id,
       naam: deelnemer.naam,
       email: deelnemer.email,
       token: deelnemer.token,
       verlanglijst: deelnemer.verlanglijst,
+    })),
+    kinderen: value.kinderen.map((kind) => ({
+      id: kind.id,
+      naam: kind.naam,
+      magBeheren: kind.mag_beheren,
+      verlanglijst: kind.verlanglijst.map((item) => ({
+        id: item.id,
+        tekst: item.tekst,
+        volgorde: item.volgorde,
+        gereserveerd: item.gereserveerd,
+        magBewerken: item.mag_bewerken,
+        magVerwijderen: item.mag_verwijderen,
+      })),
     })),
   };
 }
@@ -238,11 +312,13 @@ export async function maakGroep(
 
 export async function haalEventOp(
   slug: string,
-  beheerToken: string | null
+  beheerToken: string | null,
+  persoonlijkeToken: string | null
 ): Promise<EventData | null> {
-  const { data, error } = await supabase.rpc("bekijk_groep", {
+  const { data, error } = await supabase.rpc("bekijk_groep_voor_deelnemer", {
     p_slug: slug,
     p_beheer_token: beheerToken,
+    p_deelnemer_token: persoonlijkeToken,
   });
 
   if (error) {
@@ -284,12 +360,119 @@ export async function slaVerlanglijstOp(
 
 export async function stelReserveringIn(
   itemId: string,
-  gereserveerd: boolean
+  gereserveerd: boolean,
+  persoonlijkeToken: string
 ) {
-  const { error } = await supabase.rpc("stel_reservering_in", {
+  const { error } = await supabase.rpc("stel_reservering_in_met_token", {
     p_item_id: itemId,
     p_gereserveerd: gereserveerd,
+    p_deelnemer_token: persoonlijkeToken,
   });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function voegKindToe(
+  slug: string,
+  persoonlijkeToken: string,
+  naam: string
+): Promise<string> {
+  const { data, error } = await supabase.rpc("voeg_kind_toe", {
+    p_slug: slug,
+    p_deelnemer_token: persoonlijkeToken,
+    p_naam: naam,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (typeof data !== "string" || !uuidPattern.test(data)) {
+    throw new Error("Supabase gaf geen geldig kind-id terug.");
+  }
+
+  return data;
+}
+
+export async function verwijderKind(
+  kindId: string,
+  persoonlijkeToken: string
+) {
+  const { error } = await supabase.rpc("verwijder_kind", {
+    p_kind_id: kindId,
+    p_deelnemer_token: persoonlijkeToken,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function voegKindItemToe(
+  kindId: string,
+  persoonlijkeToken: string,
+  tekst: string
+): Promise<string> {
+  const { data, error } = await supabase.rpc("voeg_kind_item_toe", {
+    p_kind_id: kindId,
+    p_deelnemer_token: persoonlijkeToken,
+    p_tekst: tekst,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (typeof data !== "string" || !uuidPattern.test(data)) {
+    throw new Error("Supabase gaf geen geldig verlanglijstitem-id terug.");
+  }
+
+  return data;
+}
+
+export async function wijzigKindItem(
+  itemId: string,
+  persoonlijkeToken: string,
+  tekst: string
+) {
+  const { error } = await supabase.rpc("wijzig_kind_item", {
+    p_item_id: itemId,
+    p_deelnemer_token: persoonlijkeToken,
+    p_tekst: tekst,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function verwijderKindItem(
+  itemId: string,
+  persoonlijkeToken: string
+) {
+  const { error } = await supabase.rpc("verwijder_kind_item", {
+    p_item_id: itemId,
+    p_deelnemer_token: persoonlijkeToken,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function stelKinderReserveringIn(
+  itemId: string,
+  gereserveerd: boolean,
+  persoonlijkeToken: string
+) {
+  const { error } = await supabase.rpc(
+    "stel_kinder_reservering_in_met_token",
+    {
+      p_item_id: itemId,
+      p_gereserveerd: gereserveerd,
+      p_deelnemer_token: persoonlijkeToken,
+    }
+  );
 
   if (error) {
     throw new Error(error.message);

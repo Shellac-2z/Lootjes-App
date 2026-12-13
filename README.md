@@ -41,4 +41,10 @@ Voer de SQL-migraties in `supabase/migrations/` op tijdstempelvolgorde uit in de
 
 Voor bestaande events die nog alleen in browseropslag staan: open na de deploy de eventlink op het oorspronkelijke apparaat. De pagina biedt daar een eenmalige knop om de deelnemers en persoonlijke tokens naar Supabase over te zetten. De oude trekking wordt niet overgezet; trek na import opnieuw lootjes. Bewaar en deel de beheerlink alleen met organisatoren.
 
-Deelnemers beheren hun eigen verlanglijst via hun persoonlijke link. Items kunnen worden toegevoegd, verwijderd en versleept; op mobiele apparaten zijn er ook pijlknoppen om de volgorde aan te passen. Reserveringen tonen alleen de status, nooit wie reserveerde. Iedere bezoeker kan een reservering plaatsen of ongedaan maken.
+Deelnemers beheren hun eigen verlanglijst via hun persoonlijke link. Items kunnen worden toegevoegd, aangepast, verwijderd en versleept; op mobiele apparaten zijn er ook pijlknoppen om de volgorde aan te passen. Links in verlanglijstitems zijn aanklikbaar. Alleen de maker kan een item aanpassen of verwijderen.
+
+Reserveringsstatussen en reserveringsknoppen zijn alleen beschikbaar voor deelnemers die hun persoonlijke link hebben geopend. De eigenaar van een verlanglijst ziet niet welke eigen items zijn gereserveerd. De reserveraar wordt niet opgeslagen of getoond; iedere andere deelnemer kan een reservering plaatsen of ongedaan maken.
+
+Op de centrale eventpagina staat ook een aparte sectie voor kinderverlanglijstjes. Deelnemers met hun persoonlijke link kunnen kinderen en wensen toevoegen. Alleen de deelnemer die een kind heeft aangemaakt kan dat kind verwijderen; alleen de maker van een item kan dat item aanpassen of verwijderen. De maker van een kinderverlanglijst ziet geen reserveringsstatussen voor die lijst.
+
+Voer ook `20261213135400_wishlist_permissions_children.sql` uit in de Supabase SQL Editor voordat je deze appversie deployt. De migratie voegt kinderverlanglijstjes toe en vervangt de openbare event- en reserverings-RPC’s door token-gecontroleerde varianten.
