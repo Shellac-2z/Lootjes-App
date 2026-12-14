@@ -47,6 +47,8 @@ export type KindVerlanglijst = {
 
 export type PersoonlijkEvent = {
   eventNaam: string;
+  eventDatum: string | null;
+  cadeauBudget: number | null;
   mijnNaam: string;
   getrokkenNaam: string | null;
   mijnVerlanglijst: VerlanglijstItem[];
@@ -73,6 +75,9 @@ export type EventData = {
   id: string;
   slug: string;
   naam: string;
+  eventDatum: string | null;
+  locatie: string | null;
+  cadeauBudget: number | null;
   isGetrokken: boolean;
   isBeheerder: boolean;
   reserveringenZichtbaar: boolean;
@@ -105,6 +110,23 @@ export function persoonlijkeTokenStorageKey(eventId: string) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isEventDatum(value: unknown): value is string | null {
+  return value === null ||
+    (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+}
+
+function isEventLocatie(value: unknown): value is string | null {
+  return value === null ||
+    (typeof value === "string" && value.length <= 200);
+}
+
+function isCadeauBudget(value: unknown): value is number | null {
+  return (
+    value === null ||
+    (typeof value === "number" && Number.isFinite(value) && value >= 0)
+  );
 }
 
 function isVerlanglijstItem(value: unknown): value is VerlanglijstItem {
@@ -208,6 +230,9 @@ function leesEventData(value: unknown): EventData {
     typeof value.id !== "string" ||
     typeof value.slug !== "string" ||
     typeof value.naam !== "string" ||
+    !isEventDatum(value.event_datum) ||
+    !isEventLocatie(value.event_locatie) ||
+    !isCadeauBudget(value.cadeau_budget) ||
     typeof value.is_getrokken !== "boolean" ||
     typeof value.is_beheerder !== "boolean" ||
     typeof value.reserveringen_zichtbaar !== "boolean" ||
@@ -223,6 +248,9 @@ function leesEventData(value: unknown): EventData {
     id: value.id,
     slug: value.slug,
     naam: value.naam,
+    eventDatum: value.event_datum,
+    locatie: value.event_locatie,
+    cadeauBudget: value.cadeau_budget,
     isGetrokken: value.is_getrokken,
     isBeheerder: value.is_beheerder,
     reserveringenZichtbaar: value.reserveringen_zichtbaar,
@@ -253,6 +281,8 @@ function leesPersoonlijkEvent(value: unknown): PersoonlijkEvent {
   if (
     !isRecord(value) ||
     typeof value.event_naam !== "string" ||
+    !isEventDatum(value.event_datum) ||
+    !isCadeauBudget(value.cadeau_budget) ||
     typeof value.mijn_naam !== "string" ||
     (typeof value.getrokken_naam !== "string" &&
       value.getrokken_naam !== null) ||
@@ -264,6 +294,8 @@ function leesPersoonlijkEvent(value: unknown): PersoonlijkEvent {
 
   return {
     eventNaam: value.event_naam,
+    eventDatum: value.event_datum,
+    cadeauBudget: value.cadeau_budget,
     mijnNaam: value.mijn_naam,
     getrokkenNaam: value.getrokken_naam,
     mijnVerlanglijst: value.mijn_verlanglijst,
@@ -278,18 +310,51 @@ export function isUuid(value: string | null): value is string {
   return value !== null && uuidPattern.test(value);
 }
 
+export function formatteerEventDatum(eventDatum: string | null) {
+  if (!eventDatum) {
+    return null;
+  }
+
+  const [jaar, maand, dag] = eventDatum.split("-").map(Number);
+  return new Intl.DateTimeFormat("nl-NL", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(jaar, maand - 1, dag));
+}
+
+export function formatteerCadeauBudget(cadeauBudget: number | null) {
+  if (cadeauBudget === null) {
+    return null;
+  }
+
+  return new Intl.NumberFormat("nl-NL", {
+    style: "currency",
+    currency: "EUR",
+  }).format(cadeauBudget);
+}
+
 export async function maakGroep(
   slug: string,
   naam: string,
   eigenaarNaam: string,
-  eigenaarEmail: string
+  eigenaarEmail: string,
+  eventDatum: string | null,
+  cadeauBudget: number | null,
+  locatie: string | null
 ): Promise<{ beheerToken: string; persoonlijkeToken: string }> {
-  const { data, error } = await supabase.rpc("maak_groep_met_eigenaar", {
-    p_slug: slug,
-    p_naam: naam,
-    p_eigenaar_naam: eigenaarNaam,
-    p_eigenaar_email: eigenaarEmail,
-  });
+  const { data, error } = await supabase.rpc(
+    "maak_groep_met_eigenaar_en_metadata_locatie",
+    {
+      p_slug: slug,
+      p_naam: naam,
+      p_eigenaar_naam: eigenaarNaam,
+      p_eigenaar_email: eigenaarEmail,
+      p_event_datum: eventDatum,
+      p_cadeau_budget: cadeauBudget,
+      p_event_locatie: locatie,
+    }
+  );
 
   if (error) {
     throw new Error(error.message);
@@ -315,16 +380,66 @@ export async function haalEventOp(
   beheerToken: string | null,
   persoonlijkeToken: string | null
 ): Promise<EventData | null> {
-  const { data, error } = await supabase.rpc("bekijk_groep_voor_deelnemer", {
-    p_slug: slug,
-    p_beheer_token: beheerToken,
-    p_deelnemer_token: persoonlijkeToken,
-  });
+  const [
+    { data, error },
+    { data: metadata, error: metadataError },
+  ] = await Promise.all([
+    supabase.rpc("bekijk_groep_voor_deelnemer", {
+      p_slug: slug,
+      p_beheer_token: beheerToken,
+      p_deelnemer_token: persoonlijkeToken,
+    }),
+    supabase.rpc("bekijk_event_metadata", { p_slug: slug }),
+  ]);
 
   if (error) {
     throw new Error(error.message);
   }
-  return data === null ? null : leesEventData(data);
+  if (metadataError) {
+    throw new Error(metadataError.message);
+  }
+  if (data === null) {
+    return null;
+  }
+  if (
+    !isRecord(metadata) ||
+    !isEventDatum(metadata.event_datum) ||
+    !isEventLocatie(metadata.locatie) ||
+    !isCadeauBudget(metadata.cadeau_budget)
+  ) {
+    throw new Error("Supabase gaf ongeldige eventmetadata terug.");
+  }
+  return leesEventData({
+    ...data,
+    event_datum: metadata.event_datum,
+    event_locatie: metadata.locatie,
+    cadeau_budget: metadata.cadeau_budget,
+  });
+}
+
+export async function haalEigenDeelnemerNaamOp(
+  slug: string,
+  token: string
+): Promise<string | null> {
+  const { data, error } = await supabase.rpc(
+    "bekijk_event_deelnemer_naam",
+    {
+      p_slug: slug,
+      p_token: token,
+    }
+  );
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (data === null) {
+    return null;
+  }
+  if (typeof data !== "string" || !data.trim()) {
+    throw new Error("Supabase gaf een ongeldige deelnemersnaam terug.");
+  }
+
+  return data;
 }
 
 export async function haalPersoonlijkEventOp(

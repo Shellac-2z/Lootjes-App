@@ -118,8 +118,10 @@ export default function LootjeResultaat({ token }: { token: string }) {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-4 sm:p-8">
-      <h1 className="text-3xl font-bold sm:text-4xl">Jouw lootje</h1>
+    <main className="mx-auto min-h-screen w-full max-w-3xl p-4 text-foreground sm:p-8">
+      <h1 className="rounded-2xl border border-line bg-surface p-4 text-3xl font-bold shadow-sm sm:text-4xl">
+        Jouw lootje
+      </h1>
 
       {resultaat.status === "laden" && (
         <p className="mt-4" role="status" aria-live="polite">
@@ -146,7 +148,7 @@ export default function LootjeResultaat({ token }: { token: string }) {
           <button
             type="button"
             onClick={probeerOpnieuw}
-            className="mt-3 min-h-12 rounded bg-blue-600 px-5 py-3 font-semibold text-white"
+            className="mt-3 min-h-12 rounded-xl bg-accent px-5 py-3 font-semibold text-white hover:bg-accent-hover"
           >
             Probeer opnieuw
           </button>
@@ -161,19 +163,19 @@ export default function LootjeResultaat({ token }: { token: string }) {
 
       {resultaat.status === "klaar" && (
         <div className="mt-6 space-y-5">
-          <p className="text-lg sm:text-xl">
-            Hoi {resultaat.lootje.mijn_naam}, jij hebt getrokken:{" "}
-            <strong>{resultaat.lootje.getrokken_naam}</strong>
+          <p className="rounded-2xl border border-[#efdfbd] bg-[#fff4dc] p-4 text-lg shadow-sm sm:text-xl">
+              ✨ Hoi {resultaat.lootje.mijn_naam}, jij hebt getrokken:{" "}
+              <strong>{resultaat.lootje.getrokken_naam}</strong> 🎁
           </p>
 
-          <section className="rounded border p-4">
+            <section className="rounded-2xl border border-[#efdfd6] bg-wishlist-own p-4 shadow-sm">
             <h2 className="text-xl font-semibold">Jouw verlanglijstje</h2>
             <p className="mt-2 whitespace-pre-wrap break-words">
               {verlanglijstjeTekst(resultaat.lootje.mijn_verlanglijstje)}
             </p>
           </section>
 
-          <section className="rounded border p-4">
+          <section className="rounded-2xl border border-[#d7e5db] bg-wishlist-gift p-4 shadow-sm">
             <h2 className="text-xl font-semibold">
               Verlanglijstje van {resultaat.lootje.getrokken_naam}
             </h2>
@@ -188,7 +190,7 @@ export default function LootjeResultaat({ token }: { token: string }) {
 
       <Link
         href="/"
-        className="mt-6 inline-flex min-h-11 items-center py-2 text-blue-700 underline"
+        className="mt-6 inline-flex min-h-11 items-center py-2 text-accent underline"
       >
         Terug naar start
       </Link>

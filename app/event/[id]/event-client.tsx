@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   beheerTokenStorageKey,
+  formatteerCadeauBudget,
+  formatteerEventDatum,
   eventNaamUitId,
   eventStorageKey,
+  haalEigenDeelnemerNaamOp,
   haalEventOp,
   importeerLokaalEvent,
   isUuid,
@@ -24,6 +27,7 @@ import {
   type EventData,
   type LokaalEventData,
 } from "../event-data";
+import EventChat from "../event-chat";
 import WishlistText from "../wishlist-text";
 
 type LaadStatus = "laden" | "klaar" | "niet-gevonden" | "fout";
@@ -36,6 +40,8 @@ export default function EventClient({ eventId }: { eventId: string }) {
   const [naam, setNaam] = useState("");
   const [email, setEmail] = useState("");
   const [melding, setMelding] = useState("");
+  const [persoonlijkeNaam, setPersoonlijkeNaam] = useState<string | null>(null);
+  const [persoonlijkeNaamFout, setPersoonlijkeNaamFout] = useState(false);
   const [persoonlijkeToken, setPersoonlijkeToken] = useState<string | null>(null);
   const [kindNaam, setKindNaam] = useState("");
   const [nieuweKinderItems, setNieuweKinderItems] = useState<
@@ -134,8 +140,29 @@ export default function EventClient({ eventId }: { eventId: string }) {
         }
       }
 
+      let opgehaaldePersoonlijkeNaam: string | null = null;
+      let persoonlijkeNaamKonNietWordenOpgeladen = false;
+      if (opgehaaldEvent && bevestigdPersoonlijkeToken) {
+        try {
+          opgehaaldePersoonlijkeNaam = await haalEigenDeelnemerNaamOp(
+            eventId,
+            bevestigdPersoonlijkeToken
+          );
+          persoonlijkeNaamKonNietWordenOpgeladen =
+            opgehaaldePersoonlijkeNaam === null;
+        } catch (error) {
+          console.error("De deelnemersnaam kon niet worden opgehaald.", error);
+          persoonlijkeNaamKonNietWordenOpgeladen = true;
+        }
+      }
+      if (!isActief()) {
+        return;
+      }
+
       setBeheerToken(huidigeBeheerToken);
       setPersoonlijkeToken(bevestigdPersoonlijkeToken);
+      setPersoonlijkeNaam(opgehaaldePersoonlijkeNaam);
+      setPersoonlijkeNaamFout(persoonlijkeNaamKonNietWordenOpgeladen);
       if (opgehaaldEvent) {
         setEventData(opgehaaldEvent);
         setLokaleData(null);
@@ -144,6 +171,8 @@ export default function EventClient({ eventId }: { eventId: string }) {
       }
 
       setEventData(null);
+      setPersoonlijkeNaam(null);
+      setPersoonlijkeNaamFout(false);
       setLokaleData(
         leesLokaalEventData(
           window.localStorage.getItem(eventStorageKey(eventId))
@@ -155,6 +184,8 @@ export default function EventClient({ eventId }: { eventId: string }) {
         return;
       }
       console.error("Het event kon niet uit Supabase worden geladen.", error);
+      setPersoonlijkeNaam(null);
+      setPersoonlijkeNaamFout(false);
       setStatus("fout");
     }
   }, [eventId]);
@@ -494,31 +525,21 @@ export default function EventClient({ eventId }: { eventId: string }) {
     }
   }
 
-  async function kopieerBeheerlink() {
-    if (!beheerToken) {
-      return;
-    }
-
-    try {
-      const link = new URL(`/event/${eventId}`, window.location.origin);
-      link.searchParams.set("beheer", beheerToken);
-      await navigator.clipboard.writeText(link.toString());
-      setMelding("Beheerlink gekopieerd. Deel deze alleen met organisatoren.");
-    } catch (error) {
-      console.error("De beheerlink kon niet worden gekopieerd.", error);
-      setMelding("De beheerlink kon niet worden gekopieerd.");
-    }
-  }
-
   const eventNaam = eventData?.naam || eventNaamUitId(eventId);
+  const eventDatum = formatteerEventDatum(eventData?.eventDatum ?? null);
+  const eventLocatie = eventData?.locatie ?? null;
+  const cadeauBudget = formatteerCadeauBudget(eventData?.cadeauBudget ?? null);
   const deelnemers = eventData?.deelnemers ?? [];
 
   return (
-    <main className="mx-auto w-full max-w-4xl p-4 sm:p-8">
-      <h1 className="break-words text-3xl font-bold sm:text-4xl">
-        🎁 {eventNaam}
-      </h1>
-      <p className="mt-1 text-gray-600">Event Registratie</p>
+    <main className="min-h-screen w-full bg-transparent text-foreground">
+      <div className="mx-auto w-full max-w-4xl p-3 sm:p-6">
+        <header className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+          <h1 className="break-words text-2xl font-bold sm:text-3xl">
+            🎁 {eventNaam}
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">Event Registratie</p>
+        </header>
 
       {status === "laden" && (
         <p className="mt-6" role="status" aria-live="polite">
@@ -535,28 +556,72 @@ export default function EventClient({ eventId }: { eventId: string }) {
               setStatus("laden");
               setVerversVersie((versie) => versie + 1);
             }}
-            className="mt-3 min-h-11 rounded border px-4 py-2"
+            className="mt-3 min-h-11 rounded-xl border border-line bg-surface px-4 py-2 hover:bg-muted-surface"
           >
             Opnieuw proberen
           </button>
         </div>
       )}
 
-      {status === "klaar" && (
-        <button
-          type="button"
-          onClick={() => {
-            setStatus("laden");
-            setVerversVersie((versie) => versie + 1);
-          }}
-          className="mt-4 min-h-11 rounded border px-4 py-2"
-        >
-          Ververs deelnemers
-        </button>
+      {status === "klaar" && eventData && (
+        <>
+          <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-5">
+            <h2 className="text-xl font-semibold">
+              Hi {persoonlijkeNaam || "daar"}!
+            </h2>
+            {persoonlijkeNaamFout && (
+              <p className="mt-2 text-sm text-red-700" role="status">
+                Je naam kon niet worden opgehaald. De overige eventgegevens
+                zijn wel geladen.
+              </p>
+            )}
+          </section>
+
+          {(eventDatum || eventLocatie || cadeauBudget) && (
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {eventDatum && (
+                <div
+                  role="group"
+                  aria-label={`Eventdatum: ${eventDatum}`}
+                  className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-2 py-1.5 text-sm text-foreground"
+                >
+                  <span aria-hidden="true">🗓️</span>
+                  <span className="min-w-0 flex-1 truncate leading-5" title={eventDatum}>
+                    {eventDatum}
+                  </span>
+                </div>
+              )}
+              {eventLocatie && (
+                <div
+                  role="group"
+                  aria-label={`Locatie: ${eventLocatie}`}
+                  className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-2 py-1.5 text-sm text-foreground"
+                >
+                  <span aria-hidden="true">📍</span>
+                  <span className="min-w-0 flex-1 truncate leading-5" title={eventLocatie}>
+                    {eventLocatie}
+                  </span>
+                </div>
+              )}
+              {cadeauBudget && (
+                <div
+                  role="group"
+                  aria-label={`Cadeaubudget: ${cadeauBudget}`}
+                  className="flex items-center gap-2 rounded-2xl border border-line bg-surface px-2 py-1.5 text-sm text-foreground"
+                >
+                  <span aria-hidden="true">🎁</span>
+                  <span className="min-w-0 flex-1 truncate leading-5" title={cadeauBudget}>
+                    {cadeauBudget}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       {status === "niet-gevonden" && (
-        <section className="mt-6 rounded border p-4">
+        <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
           <p>
             Dit event staat nog niet in Supabase. Open deze pagina op het
             apparaat waarop de deelnemers oorspronkelijk zijn opgeslagen om
@@ -567,7 +632,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
               type="button"
               onClick={importeerDeelnemers}
               disabled={bezig}
-              className="mt-4 min-h-12 w-full rounded bg-blue-600 px-4 py-3 font-semibold text-white disabled:opacity-50 sm:w-fit"
+              className="mt-4 min-h-12 w-full rounded-xl bg-accent px-4 py-3 font-semibold text-white hover:bg-accent-hover disabled:opacity-50 sm:w-fit"
             >
               {bezig ? "Deelnemers overzetten..." : "Zet lokale deelnemers over"}
             </button>
@@ -577,124 +642,123 @@ export default function EventClient({ eventId }: { eventId: string }) {
 
       {status === "klaar" && eventData && (
         <>
-          {!eventData.reserveringenZichtbaar && (
-            <p className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-amber-950">
-              Open je persoonlijke link om reserveringen te bekijken of te
-              wijzigen en om kinderverlanglijstjes te beheren.
-            </p>
-          )}
-
-          {eventData.isBeheerder && (
-            <button
-              type="button"
-              onClick={kopieerBeheerlink}
-              className="mt-4 min-h-11 rounded border px-4 py-2 text-sm"
-            >
-              Kopieer beheerlink voor een ander apparaat
-            </button>
-          )}
-
-          <form
-            onSubmit={registreer}
-            className="mt-6 flex max-w-md flex-col gap-3"
-          >
-            <input
-              className="min-h-12 rounded border p-3 text-base"
-              placeholder="Naam"
-              aria-label="Naam"
-              required
-              value={naam}
-              disabled={bezig || eventData.isGetrokken}
-              onChange={(e) => setNaam(e.target.value)}
-            />
-
-            <input
-              className="min-h-12 rounded border p-3 text-base"
-              placeholder="E-mailadres"
-              aria-label="E-mailadres"
-              type="email"
-              required
-              value={email}
-              disabled={bezig || eventData.isGetrokken}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-
-            <button
-              type="submit"
-              disabled={bezig || eventData.isGetrokken}
-              className="min-h-12 w-full rounded bg-green-600 px-6 py-3 font-semibold text-white disabled:opacity-50 sm:w-fit"
-            >
-              OK
-            </button>
-            {eventData.isGetrokken && (
-              <p className="text-gray-600">
-                De lootjes zijn getrokken; registreren is gesloten.
+          <section className="mt-3 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+            <h2 className="text-xl font-semibold">
+              🍿 Deelnemers toevoegen
+            </h2>
+            {!eventData.reserveringenZichtbaar && (
+              <p className="mt-3 rounded border border-amber-300 bg-amber-50 p-2.5 text-sm text-amber-950">
+                Open je persoonlijke link om reserveringen te bekijken of te
+                wijzigen en om kinderverlanglijstjes te beheren.
               </p>
             )}
-          </form>
 
-          {persoonlijkeToken && !eventData.isBeheerder && (
-            <p className="mt-4 rounded border p-3" role="status">
-              Je persoonlijke link:{" "}
-              <Link
-                href={`/event/${eventId}/${persoonlijkeToken}`}
-                className="break-all text-blue-700 underline"
+            <form
+              onSubmit={registreer}
+              className="mt-3 flex max-w-md flex-col gap-2"
+            >
+              <input
+                className="min-h-11 rounded-xl border border-line bg-white p-2.5 text-base focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                placeholder="Naam"
+                aria-label="Naam"
+                required
+                value={naam}
+                disabled={bezig || eventData.isGetrokken}
+                onChange={(e) => setNaam(e.target.value)}
+              />
+
+              <input
+                className="min-h-11 rounded-xl border border-line bg-white p-2.5 text-base focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                placeholder="E-mailadres"
+                aria-label="E-mailadres"
+                type="email"
+                required
+                value={email}
+                disabled={bezig || eventData.isGetrokken}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+
+              <button
+                type="submit"
+                disabled={bezig || eventData.isGetrokken}
+                className="min-h-11 w-full rounded-xl bg-accent px-5 py-2.5 font-semibold text-white hover:bg-accent-hover disabled:opacity-50 sm:w-fit"
               >
-                Open jouw lootje
-              </Link>
-            </p>
-          )}
+                OK
+              </button>
+              {eventData.isGetrokken && (
+                <p className="text-gray-600">
+                  De lootjes zijn getrokken; registreren is gesloten.
+                </p>
+              )}
+            </form>
 
-          <div className="mt-8">
-            <h2 className="text-2xl font-bold">Deelnemers</h2>
+            {persoonlijkeToken && !eventData.isBeheerder && (
+              <p className="mt-3 rounded border p-2.5 text-sm" role="status">
+                Je persoonlijke link:{" "}
+                <Link
+                  href={`/event/${eventId}/${persoonlijkeToken}`}
+                  className="break-all text-accent underline"
+                >
+                  Open jouw lootje
+                </Link>
+              </p>
+            )}
+          </section>
+
+          <div className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+            <h2 className="text-xl font-bold">Deelnemers</h2>
             {deelnemers.length === 0 && (
-              <p className="mt-2 text-gray-600">Er zijn nog geen deelnemers.</p>
+              <p className="mt-1 text-sm text-gray-600">
+                Er zijn nog geen deelnemers.
+              </p>
             )}
 
             {deelnemers.map((deelnemer) => (
-              <div
+              <details
                 key={deelnemer.id}
-                className="mt-2 flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between"
+                className="mt-2 rounded-xl border border-line bg-muted-surface px-3 py-1.5 text-foreground"
               >
-                <div className="min-w-0 flex-1">
-                  <div>{deelnemer.naam}</div>
+                <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-foreground sm:text-base">
+                  {deelnemer.naam}
+                </summary>
+                <div className="border-t border-line pb-2 pt-2">
                   {eventData.isBeheerder && deelnemer.email && (
-                    <div className="text-gray-500">{deelnemer.email}</div>
+                    <div className="text-sm text-gray-500">{deelnemer.email}</div>
                   )}
-                  <section className="mt-3">
-                    <h3 className="font-semibold">Verlanglijstje</h3>
+                  <section className="mt-2">
+                    <h3 className="text-sm font-semibold">Verlanglijstje</h3>
                     {deelnemer.verlanglijst.length === 0 ? (
                       <p className="mt-1 text-sm text-gray-600">
                         Nog geen items toegevoegd.
                       </p>
                     ) : (
-                      <ul className="mt-2 space-y-2">
+                      <ul className="mt-1.5 space-y-1.5">
                         {deelnemer.verlanglijst.map((item) => (
                           <li
                             key={item.id}
-                            className={`flex flex-col gap-2 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                            className={`flex items-center justify-between gap-2 rounded border px-2 py-1.5 text-sm ${
                               item.gereserveerd === true
-                                ? "bg-gray-100 text-gray-500"
-                                : "bg-[#FF6200] text-white"
+                                ? "border-gray-200 bg-gray-100 text-gray-500"
+                                : "border-[#d7e5db] bg-wishlist-gift text-[#263a2d]"
                             }`}
                           >
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1 leading-5">
+                              <span aria-hidden="true" className="mr-1">🎁</span>
                               <WishlistText text={item.tekst} />
                               {item.gereserveerd === true && (
-                                <p className="mt-1 font-semibold text-red-600">
+                                <span className="ml-2 whitespace-nowrap font-semibold text-red-600">
                                   Gereserveerd
-                                </p>
+                                </span>
                               )}
-                              {item.gereserveerd === null &&
-                                eventData.reserveringenZichtbaar && (
-                                  <p className="mt-1 text-sm font-medium">
-                                    Reserveringsstatus verborgen
-                                  </p>
-                                )}
                             </div>
                             {item.gereserveerd !== null && (
                               <button
                                 type="button"
+                                aria-label={
+                                  item.gereserveerd
+                                    ? "Maak reservering ongedaan"
+                                    : "Reserveer cadeau"
+                                }
                                 disabled={bezig || !persoonlijkeToken}
                                 onClick={() =>
                                   void wijzigReservering(
@@ -702,14 +766,14 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                     item.gereserveerd !== true
                                   )
                                 }
-                                className={`min-h-11 self-start rounded border bg-white px-3 text-sm disabled:opacity-50 sm:self-auto ${
+                                className={`min-h-6 shrink-0 whitespace-nowrap rounded-lg border border-line bg-white px-2 py-0.5 text-xs leading-4 disabled:opacity-50 ${
                                   item.gereserveerd
                                     ? "text-red-700"
-                                    : "text-blue-700"
+                                    : "text-accent"
                                 }`}
                               >
                                 {item.gereserveerd
-                                  ? "Maak reservering ongedaan"
+                                  ? "On-reserveer"
                                   : "Reserveer cadeau"}
                               </button>
                             )}
@@ -718,35 +782,34 @@ export default function EventClient({ eventId }: { eventId: string }) {
                       </ul>
                     )}
                   </section>
+                  {eventData.isBeheerder && (
+                    <button
+                      onClick={() => void verwijder(deelnemer.id)}
+                      disabled={bezig}
+                      className="mt-2 min-h-11 rounded px-2 text-sm text-red-600 disabled:opacity-50"
+                      type="button"
+                    >
+                      Verwijder deelnemer
+                    </button>
+                  )}
                 </div>
-
-                {eventData.isBeheerder && (
-                  <button
-                    onClick={() => void verwijder(deelnemer.id)}
-                    disabled={bezig}
-                    className="min-h-11 self-start rounded px-3 text-red-600 disabled:opacity-50 sm:self-auto"
-                    type="button"
-                  >
-                    Verwijder
-                  </button>
-                )}
-              </div>
+              </details>
             ))}
           </div>
 
-          <section className="mt-8">
-            <h2 className="text-2xl font-bold">Kinderverlanglijstjes</h2>
-            <p className="mt-1 text-gray-600">
+          <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+            <h2 className="text-xl font-bold">Kinderverlanglijstjes</h2>
+            <p className="mt-1 text-sm text-gray-600">
               Alle deelnemers kunnen kinderen en wensen toevoegen. Alleen de
               maker kan een item aanpassen of verwijderen.
             </p>
 
             <form
               onSubmit={voegKindToe}
-              className="mt-4 flex max-w-md flex-col gap-3 sm:flex-row"
+              className="mt-3 flex max-w-md flex-col gap-2 sm:flex-row"
             >
               <input
-                className="min-h-12 min-w-0 flex-1 rounded border p-3 text-base"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white p-2.5 text-base focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                 placeholder="Naam van het kind"
                 aria-label="Naam van het kind"
                 maxLength={120}
@@ -758,22 +821,27 @@ export default function EventClient({ eventId }: { eventId: string }) {
               <button
                 type="submit"
                 disabled={bezig || !persoonlijkeToken}
-                className="min-h-12 rounded bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-50"
+                className="min-h-11 rounded-xl bg-accent px-4 py-2.5 font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 Kind toevoegen
               </button>
             </form>
 
             {eventData.kinderen.length === 0 ? (
-              <p className="mt-4 text-gray-600">
+              <p className="mt-3 text-sm text-gray-600">
                 Er zijn nog geen kinderen toegevoegd.
               </p>
             ) : (
-              <div className="mt-4 space-y-4">
+              <div className="mt-3 space-y-3">
                 {eventData.kinderen.map((kind) => (
-                  <article key={kind.id} className="rounded border p-4">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <h3 className="text-xl font-semibold">{kind.naam}</h3>
+                  <details
+                    key={kind.id}
+                    className="rounded-xl border border-line bg-muted-surface px-3 py-1.5 text-foreground"
+                  >
+                    <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-foreground sm:text-base">
+                      {kind.naam}
+                    </summary>
+                    <div className="border-t border-line pb-2 pt-2">
                       {kind.magBeheren && (
                         <button
                           type="button"
@@ -784,7 +852,6 @@ export default function EventClient({ eventId }: { eventId: string }) {
                           Verwijder kind
                         </button>
                       )}
-                    </div>
 
                     <form
                       onSubmit={(event) =>
@@ -793,7 +860,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                       className="mt-3 flex flex-col gap-2 sm:flex-row"
                     >
                       <input
-                        className="min-h-11 min-w-0 flex-1 rounded border p-2 text-base"
+                        className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white p-2 text-base focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                         placeholder="Nieuw cadeau-idee"
                         aria-label={`Nieuw item voor ${kind.naam}`}
                         maxLength={300}
@@ -813,7 +880,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                           !persoonlijkeToken ||
                           !(nieuweKinderItems[kind.id] ?? "").trim()
                         }
-                        className="min-h-11 rounded bg-blue-600 px-4 font-semibold text-white disabled:opacity-50"
+                        className="min-h-11 rounded-xl bg-accent px-4 font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
                       >
                         Item toevoegen
                       </button>
@@ -824,19 +891,20 @@ export default function EventClient({ eventId }: { eventId: string }) {
                         Nog geen items toegevoegd.
                       </p>
                     ) : (
-                      <ul className="mt-3 space-y-2">
+                      <ul className="mt-2 space-y-1.5">
                         {kind.verlanglijst.map((item) => {
                           const isGereserveerd = item.gereserveerd === true;
                           return (
                             <li
                               key={item.id}
-                              className={`flex flex-col gap-2 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                              className={`flex items-center justify-between gap-2 rounded border px-2 py-1.5 text-sm ${
                                 isGereserveerd
-                                  ? "bg-gray-100 text-gray-500"
-                                  : "bg-[#FF6200] text-white"
+                                  ? "border-gray-200 bg-gray-100 text-gray-500"
+                                  : "border-[#d7e5db] bg-wishlist-gift text-[#263a2d]"
                               }`}
                             >
-                              <div className="min-w-0 flex-1">
+                              <div className="min-w-0 flex-1 leading-5">
+                                <span aria-hidden="true" className="mr-1">🎁</span>
                                 {bewerkenKindItemId === item.id ? (
                                   <form
                                     className="flex flex-col gap-2"
@@ -847,7 +915,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                   >
                                     <input
                                       autoFocus
-                                      className="min-h-11 rounded border p-2 text-base text-gray-900"
+                                      className="min-h-11 rounded-xl border border-line bg-white p-2 text-base text-gray-900 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                                       aria-label="Kinderwensitem aanpassen"
                                       maxLength={300}
                                       value={bewerkKindItemTekst}
@@ -862,7 +930,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                       <button
                                         type="submit"
                                         disabled={bezig}
-                                        className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                                        className="min-h-11 rounded-xl border border-line bg-white px-3 text-accent disabled:opacity-40"
                                       >
                                         Opslaan
                                       </button>
@@ -883,19 +951,13 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                   <WishlistText text={item.tekst} />
                                 )}
                                 {isGereserveerd && (
-                                  <p className="mt-1 font-semibold text-red-600">
+                                  <span className="ml-2 whitespace-nowrap font-semibold text-red-600">
                                     Gereserveerd
-                                  </p>
+                                  </span>
                                 )}
-                                {item.gereserveerd === null &&
-                                  eventData.reserveringenZichtbaar && (
-                                    <p className="mt-1 text-sm font-medium">
-                                      Reserveringsstatus verborgen
-                                    </p>
-                                  )}
                               </div>
 
-                              <div className="flex flex-wrap gap-2">
+                              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
                                 {bewerkenKindItemId !== item.id &&
                                   item.magBewerken && (
                                     <button
@@ -905,7 +967,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                         setBewerkenKindItemId(item.id);
                                         setBewerkKindItemTekst(item.tekst);
                                       }}
-                                      className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                                      className="min-h-8 rounded-lg border border-line bg-white px-2 text-xs text-accent disabled:opacity-40"
                                     >
                                       Aanpassen
                                     </button>
@@ -917,7 +979,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                     onClick={() =>
                                       void verwijderKinderItem(item.id)
                                     }
-                                    className="min-h-11 rounded border bg-white px-3 text-red-700 disabled:opacity-40"
+                                    className="min-h-8 rounded-lg border border-line bg-white px-2 text-xs text-red-700 disabled:opacity-40"
                                   >
                                     Verwijder
                                   </button>
@@ -925,6 +987,11 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                 {item.gereserveerd !== null && (
                                   <button
                                     type="button"
+                                    aria-label={
+                                      isGereserveerd
+                                        ? "Maak reservering ongedaan"
+                                        : "Reserveer cadeau"
+                                    }
                                     disabled={bezig || !persoonlijkeToken}
                                     onClick={() =>
                                       void wijzigKinderReservering(
@@ -932,14 +999,14 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                         !isGereserveerd
                                       )
                                     }
-                                    className={`min-h-11 rounded border bg-white px-3 text-sm disabled:opacity-50 ${
+                                    className={`min-h-6 whitespace-nowrap rounded-lg border border-line bg-white px-2 py-0.5 text-xs leading-4 disabled:opacity-50 ${
                                       isGereserveerd
                                         ? "text-red-700"
-                                        : "text-blue-700"
+                                        : "text-accent"
                                     }`}
                                   >
                                     {isGereserveerd
-                                      ? "Maak reservering ongedaan"
+                                      ? "On-reserveer"
                                       : "Reserveer cadeau"}
                                   </button>
                                 )}
@@ -949,21 +1016,28 @@ export default function EventClient({ eventId }: { eventId: string }) {
                         })}
                       </ul>
                     )}
-                  </article>
+                    </div>
+                  </details>
                 ))}
               </div>
             )}
           </section>
 
-          <section className="mt-8">
-            <h2 className="text-2xl font-bold">Lootjes trekken</h2>
+          <EventChat
+            eventSlug={eventId}
+            eventNaam={eventNaam}
+            persoonlijkeToken={persoonlijkeToken}
+          />
+
+          <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+            <h2 className="text-xl font-bold">Lootjes trekken</h2>
             {eventData.isBeheerder ? (
               <>
                 <button
                   type="button"
                   onClick={() => void lootjesTrekken()}
                   disabled={bezig || deelnemers.length < 2}
-                  className="mt-3 min-h-12 w-full rounded bg-blue-600 px-4 py-3 text-white disabled:cursor-not-allowed disabled:opacity-50 sm:w-fit"
+                  className="mt-3 min-h-11 w-full rounded-xl bg-accent px-4 py-2.5 text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-fit"
                 >
                   {eventData.isGetrokken ? "Trek lootjes opnieuw" : "Trek lootjes"}
                 </button>
@@ -979,10 +1053,10 @@ export default function EventClient({ eventId }: { eventId: string }) {
                     <table className="w-full table-fixed border-collapse text-left">
                       <thead>
                         <tr>
-                          <th scope="col" className="w-2/5 border p-2">
+                          <th scope="col" className="w-2/5 border border-line bg-muted-surface p-2">
                             Deelnemer
                           </th>
-                          <th scope="col" className="w-3/5 border p-2">
+                          <th scope="col" className="w-3/5 border border-line bg-muted-surface p-2">
                             Unieke persoonlijke link
                           </th>
                         </tr>
@@ -990,7 +1064,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                       <tbody>
                         {deelnemers.map((deelnemer) => (
                           <tr key={deelnemer.id}>
-                            <td className="border p-2">
+                            <td className="border border-line p-2">
                               <div>{deelnemer.naam}</div>
                               {deelnemer.email && (
                                 <div className="text-sm text-gray-500">
@@ -998,12 +1072,12 @@ export default function EventClient({ eventId }: { eventId: string }) {
                                 </div>
                               )}
                             </td>
-                            <td className="break-words border p-2">
+                            <td className="break-words border border-line p-2">
                               {deelnemer.token && (
                                 <Link
                                   href={`/event/${eventId}/${deelnemer.token}`}
                                   aria-label={`Open de persoonlijke uitslag van ${deelnemer.naam}`}
-                                  className="inline-flex min-h-11 max-w-full items-center break-all py-2 text-blue-700 underline"
+                                  className="inline-flex min-h-11 max-w-full items-center break-all py-2 text-accent underline"
                                 >
                                   /event/{eventId}/{deelnemer.token}
                                 </Link>
@@ -1030,6 +1104,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
       <p className="mt-4" role="status" aria-live="polite">
         {melding}
       </p>
+      </div>
     </main>
   );
 }

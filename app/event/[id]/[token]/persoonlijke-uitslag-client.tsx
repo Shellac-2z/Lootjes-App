@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  formatteerCadeauBudget,
+  formatteerEventDatum,
   eventNaamUitId,
   haalPersoonlijkEventOp,
   isUuid,
@@ -169,13 +171,36 @@ export default function PersoonlijkeUitslagClient({
 
   const eventNaam =
     persoonlijkEvent?.eventNaam || eventNaamUitId(eventId);
+  const eventDatum = formatteerEventDatum(
+    persoonlijkEvent?.eventDatum ?? null
+  );
+  const cadeauBudget = formatteerCadeauBudget(
+    persoonlijkEvent?.cadeauBudget ?? null
+  );
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-4 sm:p-8">
-      <h1 className="break-words text-3xl font-bold sm:text-4xl">
-        Jouw lootje
-      </h1>
-      <p className="mt-1 text-gray-600">Event: {eventNaam}</p>
+    <main className="min-h-screen w-full bg-transparent text-foreground">
+      <div className="mx-auto w-full max-w-3xl p-3 sm:p-6">
+        <header className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+          <h1 className="break-words text-2xl font-bold sm:text-3xl">
+            Jouw lootje
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">Event: {eventNaam}</p>
+          {(eventDatum || cadeauBudget) && (
+            <div className="mt-3 flex flex-wrap gap-2 text-sm">
+              {eventDatum && (
+                <p className="rounded-xl bg-muted-surface px-3 py-2">
+                  Datum: {eventDatum}
+                </p>
+              )}
+              {cadeauBudget && (
+                <p className="rounded-xl bg-muted-surface px-3 py-2">
+                  Cadeaubudget: {cadeauBudget}
+                </p>
+              )}
+            </div>
+          )}
+        </header>
 
       {status === "laden" && (
         <p className="mt-4" role="status" aria-live="polite">
@@ -195,10 +220,11 @@ export default function PersoonlijkeUitslagClient({
 
       {status === "klaar" && persoonlijkEvent && (
         <>
+          <section className="mt-4 rounded-2xl border border-[#efdfbd] bg-[#fff4dc] p-4 shadow-sm sm:p-6">
           {persoonlijkEvent.getrokkenNaam ? (
-            <p className="mt-4 text-lg sm:text-xl">
-              Hoi {persoonlijkEvent.mijnNaam}, jij hebt getrokken:{" "}
-              <strong>{persoonlijkEvent.getrokkenNaam}</strong>
+            <p className="text-base sm:text-lg">
+              ✨ Hoi {persoonlijkEvent.mijnNaam}, jij hebt getrokken:{" "}
+              <strong>{persoonlijkEvent.getrokkenNaam}</strong> 🎁
             </p>
           ) : (
             <p className="mt-4">
@@ -206,20 +232,21 @@ export default function PersoonlijkeUitslagClient({
               getrokken.
             </p>
           )}
+          </section>
 
-          <section className="mt-8">
-            <h2 className="text-2xl font-bold">Jouw verlanglijstje</h2>
-            <p className="mt-1 text-gray-600">
+          <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+            <h2 className="text-xl font-bold">Jouw verlanglijstje</h2>
+            <p className="mt-1 text-sm text-gray-600">
               Sleep items om de volgorde te veranderen of gebruik de
               pijltjes. Reserveringsstatussen van je eigen items zijn verborgen.
             </p>
 
             <form
               onSubmit={voegItemToe}
-              className="mt-4 flex flex-col gap-3 sm:flex-row"
+              className="mt-3 flex flex-col gap-2 sm:flex-row"
             >
               <input
-                className="min-h-12 min-w-0 flex-1 rounded border p-3 text-base"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white p-2.5 text-base focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                 placeholder="Bijv. een boek"
                 aria-label="Nieuw item voor je verlanglijst"
                 maxLength={300}
@@ -231,18 +258,18 @@ export default function PersoonlijkeUitslagClient({
               <button
                 type="submit"
                 disabled={bezig || items.length >= 100}
-                className="min-h-12 rounded bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-50"
+                className="min-h-11 rounded-xl bg-accent px-4 py-2.5 font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 Item toevoegen
               </button>
             </form>
 
             {items.length === 0 ? (
-              <p className="mt-4 text-gray-600">
+              <p className="mt-3 text-sm text-gray-600">
                 Je hebt nog geen items toegevoegd.
               </p>
             ) : (
-              <ol className="mt-4 space-y-2">
+              <ol className="mt-3 space-y-1.5">
                 {items.map((item, index) => (
                   <li
                     key={item.id}
@@ -264,12 +291,18 @@ export default function PersoonlijkeUitslagClient({
                       setSleepItemId(null);
                     }}
                     onDragEnd={() => setSleepItemId(null)}
-                    className={`flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                    className={`flex cursor-grab flex-col gap-2 rounded-xl border p-2 text-sm active:cursor-grabbing sm:flex-row sm:items-center sm:justify-between ${
                       item.gereserveerd
-                        ? "bg-gray-100 text-gray-500"
-                        : "bg-[#FF6200] text-white"
+                        ? "border-gray-200 bg-gray-100 text-gray-500"
+                        : "border-[#efdfd6] bg-wishlist-own text-foreground"
                     }`}
                   >
+                    <span
+                      aria-hidden="true"
+                      className="hidden text-lg text-[#aa9a8d] sm:inline"
+                    >
+                      ⠿
+                    </span>
                     <div className="min-w-0 flex-1">
                       {bewerkenItemId === item.id ? (
                         <form
@@ -281,7 +314,7 @@ export default function PersoonlijkeUitslagClient({
                         >
                           <input
                             autoFocus
-                            className="min-h-11 w-full rounded border p-2 text-base text-gray-900"
+                            className="min-h-11 w-full rounded-xl border border-line bg-white p-2 text-base text-gray-900 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
                             aria-label="Verlanglijstitem aanpassen"
                             maxLength={300}
                             value={bewerkTekst}
@@ -294,7 +327,7 @@ export default function PersoonlijkeUitslagClient({
                             <button
                               type="submit"
                               disabled={bezig}
-                              className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                              className="min-h-11 rounded-xl border border-line bg-white px-3 text-accent disabled:opacity-40"
                             >
                               Opslaan
                             </button>
@@ -305,7 +338,7 @@ export default function PersoonlijkeUitslagClient({
                                 setBewerkenItemId(null);
                                 setBewerkTekst("");
                               }}
-                              className="min-h-11 rounded border bg-white px-3 text-gray-700 disabled:opacity-40"
+                              className="min-h-11 rounded-xl border border-line bg-white px-3 text-gray-700 disabled:opacity-40"
                             >
                               Annuleren
                             </button>
@@ -315,9 +348,9 @@ export default function PersoonlijkeUitslagClient({
                         <WishlistText text={item.tekst} />
                       )}
                       {item.gereserveerd && (
-                        <p className="mt-1 font-semibold text-red-600">
+                        <span className="ml-2 whitespace-nowrap font-semibold text-red-600">
                           Gereserveerd
-                        </p>
+                        </span>
                       )}
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -326,7 +359,7 @@ export default function PersoonlijkeUitslagClient({
                         disabled={bezig || index === 0}
                         onClick={() => verplaatsEenPlek(index, -1)}
                         aria-label={`Verplaats ${item.tekst} omhoog`}
-                        className="min-h-11 min-w-11 rounded border bg-white px-3 text-[#FF6200] disabled:opacity-40"
+                        className="min-h-11 min-w-11 rounded-xl border border-line bg-white px-3 text-accent disabled:opacity-40"
                       >
                         ↑
                       </button>
@@ -335,7 +368,7 @@ export default function PersoonlijkeUitslagClient({
                         disabled={bezig || index === items.length - 1}
                         onClick={() => verplaatsEenPlek(index, 1)}
                         aria-label={`Verplaats ${item.tekst} omlaag`}
-                        className="min-h-11 min-w-11 rounded border bg-white px-3 text-[#FF6200] disabled:opacity-40"
+                        className="min-h-11 min-w-11 rounded-xl border border-line bg-white px-3 text-accent disabled:opacity-40"
                       >
                         ↓
                       </button>
@@ -347,7 +380,7 @@ export default function PersoonlijkeUitslagClient({
                             setBewerkenItemId(item.id);
                             setBewerkTekst(item.tekst);
                           }}
-                          className="min-h-11 rounded border bg-white px-3 text-blue-700 disabled:opacity-40"
+                          className="min-h-11 rounded-xl border border-line bg-white px-3 text-accent disabled:opacity-40"
                         >
                           Aanpassen
                         </button>
@@ -356,7 +389,7 @@ export default function PersoonlijkeUitslagClient({
                         type="button"
                         disabled={bezig}
                         onClick={() => verwijderItem(item.id)}
-                        className="min-h-11 rounded border bg-white px-3 text-red-700 disabled:opacity-40"
+                        className="min-h-11 rounded-xl border border-line bg-white px-3 text-red-700 disabled:opacity-40"
                       >
                         Verwijder
                       </button>
@@ -368,30 +401,33 @@ export default function PersoonlijkeUitslagClient({
           </section>
 
           {persoonlijkEvent.getrokkenNaam && (
-            <section className="mt-8">
-              <h2 className="text-2xl font-bold">
+            <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+              <h2 className="text-xl font-bold">
                 Verlanglijstje van {persoonlijkEvent.getrokkenNaam}
               </h2>
               {persoonlijkEvent.getrokkenVerlanglijst.length === 0 ? (
-                <p className="mt-2 text-gray-600">
+                <p className="mt-2 text-sm text-gray-600">
                   Deze deelnemer heeft nog geen items toegevoegd.
                 </p>
               ) : (
-                <ul className="mt-3 space-y-2">
+                <ul className="mt-3 space-y-1.5">
                   {persoonlijkEvent.getrokkenVerlanglijst.map((item) => (
                     <li
                       key={item.id}
-                      className={`rounded border p-3 ${
+                      className={`rounded-xl border p-2 text-sm ${
                         item.gereserveerd
-                          ? "bg-gray-100 text-gray-500"
-                          : "bg-[#FF6200] text-white"
+                          ? "border-gray-200 bg-gray-100 text-gray-500"
+                          : "border-[#d7e5db] bg-wishlist-gift text-[#263a2d]"
                       }`}
                     >
+                      <span aria-hidden="true" className="mr-1">
+                        🎁
+                      </span>
                       <WishlistText text={item.tekst} />
                       {item.gereserveerd && (
-                        <p className="mt-1 font-semibold text-red-600">
+                        <span className="ml-2 whitespace-nowrap font-semibold text-red-600">
                           Gereserveerd
-                        </p>
+                        </span>
                       )}
                     </li>
                   ))}
@@ -402,15 +438,16 @@ export default function PersoonlijkeUitslagClient({
         </>
       )}
 
-      <p className="mt-4" role="status" aria-live="polite">
+      <p className="mt-4 text-sm" role="status" aria-live="polite">
         {bezig ? "Bezig met opslaan..." : melding}
       </p>
       <Link
         href={`/event/${eventId}?persoonlijk=${encodeURIComponent(token)}`}
-        className="mt-6 inline-flex min-h-11 items-center py-2 text-blue-700 underline"
+        className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-line bg-surface px-3 py-2 text-sm text-accent underline shadow-sm"
       >
         Terug naar het event
       </Link>
+      </div>
     </main>
   );
 }

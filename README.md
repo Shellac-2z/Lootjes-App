@@ -37,7 +37,7 @@ De standaard Next.js-build en lintcontrole zijn beschikbaar als `npm run build` 
 
 Events, deelnemers en trekkingen worden in Supabase opgeslagen en zijn daardoor via dezelfde eventlink op verschillende apparaten beschikbaar. Bij het aanmaken vult de organisator ook naam en e-mailadres in en wordt die automatisch als eerste deelnemer toegevoegd, met een eigen persoonlijke link. Persoonlijke uitslaglinks gebruiken de UUID-token van een deelnemer. Deelnemers kunnen namen bekijken en registreren; alleen de organisator met de beheertoken kan e-mailadressen zien, deelnemers verwijderen of opnieuw loten.
 
-Voer de SQL-migraties in `supabase/migrations/` op tijdstempelvolgorde uit in de Supabase SQL Editor voordat je de bijbehorende appversie deployt. De migraties voegen de eventopslag, verlanglijstitems en reserveringen toe en schakelen rechtstreekse tabeltoegang via de publieke API uit.
+Voer de SQL-migraties in `supabase/migrations/` op tijdstempelvolgorde uit in de Supabase SQL Editor voordat je de bijbehorende appversie deployt. De migraties voegen de eventopslag, verlanglijstitems, reserveringen, kinderverlanglijstjes en eventmetadata toe en schakelen rechtstreekse tabeltoegang via de publieke API uit.
 
 Voor bestaande events die nog alleen in browseropslag staan: open na de deploy de eventlink op het oorspronkelijke apparaat. De pagina biedt daar een eenmalige knop om de deelnemers en persoonlijke tokens naar Supabase over te zetten. De oude trekking wordt niet overgezet; trek na import opnieuw lootjes. Bewaar en deel de beheerlink alleen met organisatoren.
 
@@ -48,3 +48,11 @@ Reserveringsstatussen en reserveringsknoppen zijn alleen beschikbaar voor deelne
 Op de centrale eventpagina staat ook een aparte sectie voor kinderverlanglijstjes. Deelnemers met hun persoonlijke link kunnen kinderen en wensen toevoegen. Alleen de deelnemer die een kind heeft aangemaakt kan dat kind verwijderen; alleen de maker van een item kan dat item aanpassen of verwijderen. De maker van een kinderverlanglijst ziet geen reserveringsstatussen voor die lijst.
 
 Voer ook `20261213135400_wishlist_permissions_children.sql` uit in de Supabase SQL Editor voordat je deze appversie deployt. De migratie voegt kinderverlanglijstjes toe en vervangt de openbare event- en reserverings-RPC’s door token-gecontroleerde varianten.
+
+Bij het aanmaken van een event kunnen nu ook de datum en het cadeaubudget in euro worden ingevuld. Beide velden zijn optioneel. Voer hiervoor `20261213205000_event_date_and_budget.sql` uit na de eerdere migraties; de datum en het budget worden daarna op de centrale en persoonlijke eventpagina getoond.
+
+De centrale eventpagina heeft ook een anonieme groepschat. Voer hiervoor `20261214204000_anonieme_groepschat.sql` uit na de eventmetadata-migratie. Iedereen met de eventlink kan berichten lezen; alleen geregistreerde deelnemers met hun persoonlijke link kunnen berichten plaatsen. Namen worden niet getoond.
+
+Voer daarna `20261214205000_chat_afzenderherkenning.sql` uit om eigen berichten rechts en ontvangen berichten links te tonen. Deelnemers-ID's worden hiervoor intern opgeslagen, maar nooit aan andere deelnemers getoond; de chat gebruikt de persoonlijke token om alleen voor de betreffende deelnemer eigen berichten te markeren.
+
+Voer daarna `20261214210800_event_locatie_en_deelnemersnaam.sql` uit. Deze migratie voegt de optionele eventlocatie toe, werkt de eventaanmaak- en metadata-RPC's bij en voegt een token-beveiligde RPC toe om de eigen deelnemersnaam op de centrale eventpagina te tonen. De locatie kan bij het aanmaken worden ingevuld; datum, locatie en cadeaubudget worden daar als aparte kaarten weergegeven.

@@ -11,6 +11,9 @@ export default function Home() {
   const [eventNaam, setEventNaam] = useState("");
   const [eigenaarNaam, setEigenaarNaam] = useState("");
   const [eigenaarEmail, setEigenaarEmail] = useState("");
+  const [eventDatum, setEventDatum] = useState("");
+  const [eventLocatie, setEventLocatie] = useState("");
+  const [cadeauBudget, setCadeauBudget] = useState("");
   const [melding, setMelding] = useState("");
   const [bezig, setBezig] = useState(false);
   const router = useRouter();
@@ -22,6 +25,21 @@ export default function Home() {
     const nieuwEigenaarEmail = eigenaarEmail.trim();
     if (!nieuweEventNaam || !nieuweEigenaarNaam || !nieuwEigenaarEmail) {
       setMelding("Vul de eventnaam, jouw naam en e-mailadres in.");
+      return;
+    }
+
+    const nieuweEventLocatie = eventLocatie.trim();
+    if (nieuweEventLocatie.length > 200) {
+      setMelding("De locatie mag maximaal 200 tekens bevatten.");
+      return;
+    }
+
+    const budget = cadeauBudget.trim() === "" ? null : Number(cadeauBudget);
+    if (
+      budget !== null &&
+      (!Number.isFinite(budget) || budget < 0 || budget > 99999999.99)
+    ) {
+      setMelding("Vul een geldig cadeaubudget in euro in.");
       return;
     }
 
@@ -44,7 +62,10 @@ export default function Home() {
         eventId,
         nieuweEventNaam,
         nieuweEigenaarNaam,
-        nieuwEigenaarEmail
+        nieuwEigenaarEmail,
+        eventDatum || null,
+        budget,
+        nieuweEventLocatie || null
       );
       try {
         window.localStorage.setItem(
@@ -67,57 +88,103 @@ export default function Home() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl p-4 sm:p-8">
-      <h1 className="text-3xl font-bold leading-tight sm:text-4xl">
-        🎁 Welkom bij Lootjes App
-      </h1>
+    <main className="min-h-screen w-full bg-transparent text-foreground">
+      <div className="mx-auto w-full max-w-3xl p-3 sm:p-6">
+        <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+          <h1 className="text-2xl font-bold leading-tight sm:text-3xl">
+            🎁 Welkom bij Lootjes App
+          </h1>
 
-      <form
-        onSubmit={maakEvent}
-        className="mt-8 grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-2"
-      >
-        <input
-          className="min-h-12 w-full min-w-0 rounded border p-3 text-base sm:col-span-2"
-          placeholder="Bijv. Kerst 2026"
-          aria-label="Naam van het event"
-          required
-          value={eventNaam}
-          disabled={bezig}
-          onChange={(e) =>
-            setEventNaam(e.target.value)
-          }
-        />
+          <form
+            onSubmit={maakEvent}
+            className="mt-5 grid max-w-xl grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            <input
+              className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white p-2.5 text-base placeholder:text-gray-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 sm:col-span-2"
+              placeholder="Bijv. Kerst 2026"
+              aria-label="Naam van het event"
+              required
+              value={eventNaam}
+              disabled={bezig}
+              onChange={(e) => setEventNaam(e.target.value)}
+            />
 
-        <input
-          className="min-h-12 w-full min-w-0 rounded border p-3 text-base"
-          placeholder="Jouw naam"
-          aria-label="Naam van de organisator"
-          required
-          value={eigenaarNaam}
-          disabled={bezig}
-          onChange={(e) => setEigenaarNaam(e.target.value)}
-        />
+            <input
+              className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white p-2.5 text-base placeholder:text-gray-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+              placeholder="Jouw naam"
+              aria-label="Naam van de organisator"
+              required
+              value={eigenaarNaam}
+              disabled={bezig}
+              onChange={(e) => setEigenaarNaam(e.target.value)}
+            />
 
-        <input
-          className="min-h-12 w-full min-w-0 rounded border p-3 text-base"
-          placeholder="Jouw e-mailadres"
-          aria-label="E-mailadres van de organisator"
-          type="email"
-          required
-          value={eigenaarEmail}
-          disabled={bezig}
-          onChange={(e) => setEigenaarEmail(e.target.value)}
-        />
+            <input
+              className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white p-2.5 text-base placeholder:text-gray-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+              placeholder="Jouw e-mailadres"
+              aria-label="E-mailadres van de organisator"
+              type="email"
+              required
+              value={eigenaarEmail}
+              disabled={bezig}
+              onChange={(e) => setEigenaarEmail(e.target.value)}
+            />
 
-        <button
-          type="submit"
-          disabled={bezig}
-          className="min-h-12 w-full whitespace-nowrap rounded bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-50 sm:col-span-2 sm:w-fit"
-        >
-          {bezig ? "Event aanmaken..." : "Nieuw Event"}
-        </button>
-      </form>
-      <p className="mt-3" role="alert">{melding}</p>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Datum van het event (optioneel)
+              <input
+                className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white p-2.5 text-base font-normal focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                aria-label="Datum van het event"
+                type="date"
+                value={eventDatum}
+                disabled={bezig}
+                onChange={(e) => setEventDatum(e.target.value)}
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Locatie van het event (optioneel)
+              <input
+                className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white p-2.5 text-base font-normal placeholder:text-gray-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                aria-label="Locatie van het event"
+                placeholder="Bijv. Thuis bij Emma"
+                maxLength={200}
+                value={eventLocatie}
+                disabled={bezig}
+                onChange={(e) => setEventLocatie(e.target.value)}
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Cadeaubudget in euro (optioneel)
+              <input
+                className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-white p-2.5 text-base font-normal focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                aria-label="Cadeaubudget in euro"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                max="99999999.99"
+                step="0.01"
+                placeholder="Bijv. 25,00"
+                value={cadeauBudget}
+                disabled={bezig}
+                onChange={(e) => setCadeauBudget(e.target.value)}
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={bezig}
+              className="mt-2 min-h-11 w-full whitespace-nowrap rounded-xl bg-accent px-5 py-2.5 font-semibold text-white hover:bg-accent-hover disabled:opacity-50 sm:col-span-2 sm:w-fit"
+            >
+              {bezig ? "Event aanmaken..." : "Nieuw Event"}
+            </button>
+          </form>
+          <p className="mt-3 text-sm text-red-700" role="alert">
+            {melding}
+          </p>
+        </section>
+      </div>
     </main>
   );
 }

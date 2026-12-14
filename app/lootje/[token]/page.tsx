@@ -7,9 +7,11 @@ export default function LootjePagina({
   return (
     <Suspense
       fallback={
-        <main className="mx-auto w-full max-w-3xl p-4 sm:p-8">
-          <h1 className="text-3xl font-bold sm:text-4xl">Jouw lootje</h1>
-          <p className="mt-4" role="status">Je lootje wordt opgehaald...</p>
+        <main className="mx-auto min-h-screen w-full max-w-3xl p-4 text-foreground sm:p-8">
+          <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+            <h1 className="text-3xl font-bold sm:text-4xl">Jouw lootje</h1>
+            <p className="mt-4" role="status">Je lootje wordt opgehaald...</p>
+          </section>
         </main>
       }
     >
