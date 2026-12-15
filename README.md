@@ -35,7 +35,7 @@ De standaard Next.js-build en lintcontrole zijn beschikbaar als `npm run build` 
 
 ## Opslag
 
-Events, deelnemers en trekkingen worden in Supabase opgeslagen en zijn daardoor via dezelfde eventlink op verschillende apparaten beschikbaar. Bij het aanmaken vult de organisator ook naam en e-mailadres in en wordt die automatisch als eerste deelnemer toegevoegd, met een eigen persoonlijke link. Persoonlijke uitslaglinks gebruiken de UUID-token van een deelnemer. Deelnemers kunnen namen bekijken en registreren; alleen de organisator met de beheertoken kan e-mailadressen zien, deelnemers verwijderen of opnieuw loten.
+Events, deelnemers en trekkingen worden in Supabase opgeslagen en zijn daardoor via dezelfde eventlink op verschillende apparaten beschikbaar. Bij het aanmaken vult de organisator ook naam en e-mailadres in en wordt die automatisch als eerste deelnemer toegevoegd, met een eigen persoonlijke link. Persoonlijke uitslaglinks gebruiken de UUID-token van een deelnemer. De organisator is ook een deelnemer en krijgt via diens persoonlijke token toegang tot de kaart “Lootjes trekken”; andere deelnemers krijgen die toegang niet. De beheertoken blijft nodig voor deelnemersbeheer.
 
 Voer de SQL-migraties in `supabase/migrations/` op tijdstempelvolgorde uit in de Supabase SQL Editor voordat je de bijbehorende appversie deployt. De migraties voegen de eventopslag, verlanglijstitems, reserveringen, kinderverlanglijstjes en eventmetadata toe en schakelen rechtstreekse tabeltoegang via de publieke API uit.
 
@@ -58,3 +58,5 @@ Voer daarna `20261214205000_chat_afzenderherkenning.sql` uit om eigen berichten 
 Voer daarna `20261214210800_event_locatie_en_deelnemersnaam.sql` uit. Deze migratie voegt de optionele eventlocatie toe, werkt de eventaanmaak- en metadata-RPC's bij en voegt een token-beveiligde RPC toe om de eigen deelnemersnaam op de centrale eventpagina te tonen. De locatie kan bij het aanmaken worden ingevuld; datum, locatie en cadeaubudget worden daar als aparte kaarten weergegeven.
 
 Voer daarna `20261215113000_eten_drinken_regelen.sql` uit voor de kaart “Eten & drinken regelen”. De migratie maakt de items en reserveringen aan en biedt token-beveiligde RPC's voor toevoegen, reserveren, aanpassen, verwijderen en slepen tussen categorieën.
+
+Voer daarna `20261218170000_organisator_deelnemer_rechten.sql` uit. Nieuwe events koppelen de organisator automatisch aan diens deelnemer. Open voor een bestaand event de centrale pagina met beheertoegang en kies in de kaart “Lootjes trekken” welke deelnemer de organisator is; persoonlijke links van andere deelnemers krijgen deze rechten niet.

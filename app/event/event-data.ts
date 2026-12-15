@@ -80,6 +80,7 @@ export type EventData = {
   cadeauBudget: number | null;
   isGetrokken: boolean;
   isBeheerder: boolean;
+  organisatorIngesteld: boolean;
   reserveringenZichtbaar: boolean;
   deelnemers: Deelnemer[];
   kinderen: KindVerlanglijst[];
@@ -235,6 +236,7 @@ function leesEventData(value: unknown): EventData {
     !isCadeauBudget(value.cadeau_budget) ||
     typeof value.is_getrokken !== "boolean" ||
     typeof value.is_beheerder !== "boolean" ||
+    typeof value.organisator_ingesteld !== "boolean" ||
     typeof value.reserveringen_zichtbaar !== "boolean" ||
     !Array.isArray(value.deelnemers) ||
     !value.deelnemers.every(isDeelnemer) ||
@@ -253,6 +255,7 @@ function leesEventData(value: unknown): EventData {
     cadeauBudget: value.cadeau_budget,
     isGetrokken: value.is_getrokken,
     isBeheerder: value.is_beheerder,
+    organisatorIngesteld: value.organisator_ingesteld,
     reserveringenZichtbaar: value.reserveringen_zichtbaar,
     deelnemers: value.deelnemers.map((deelnemer) => ({
       id: deelnemer.id,
@@ -472,7 +475,6 @@ export async function slaVerlanglijstOp(
     throw new Error(error.message);
   }
 }
-
 export async function stelReserveringIn(
   itemId: string,
   gereserveerd: boolean,
@@ -652,10 +654,46 @@ export async function verwijderDeelnemer(
   }
 }
 
-export async function trekLootjes(slug: string, beheerToken: string) {
-  const { error } = await supabase.rpc("trek_lootjes", {
+export async function stelEventOrganisatorIn(
+  slug: string,
+  beheerToken: string,
+  deelnemerId: string
+) {
+  const { error } = await supabase.rpc("stel_event_organisator_in", {
     p_slug: slug,
     p_beheer_token: beheerToken,
+    p_deelnemer_id: deelnemerId,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function trekLootjes(
+  slug: string,
+  beheerToken: string | null,
+  persoonlijkeToken: string | null
+) {
+  if (beheerToken) {
+    const { error } = await supabase.rpc("trek_lootjes", {
+      p_slug: slug,
+      p_beheer_token: beheerToken,
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+    return;
+  }
+
+  if (!persoonlijkeToken) {
+    throw new Error("Organisatortoegang is vereist om lootjes te trekken.");
+  }
+
+  const { error } = await supabase.rpc("trek_lootjes_als_organisator", {
+    p_slug: slug,
+    p_deelnemer_token: persoonlijkeToken,
   });
 
   if (error) {

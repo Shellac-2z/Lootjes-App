@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -22,6 +23,7 @@ import {
   persoonlijkeTokenStorageKey,
   registreerDeelnemer,
   stelReserveringIn,
+  stelEventOrganisatorIn,
   stelKinderReserveringIn,
   trekLootjes,
   voegKindItemToe,
@@ -40,9 +42,12 @@ import WishlistText from "../wishlist-text";
 type LaadStatus = "laden" | "klaar" | "niet-gevonden" | "fout";
 
 export default function EventClient({ eventId }: { eventId: string }) {
+  const searchParams = useSearchParams();
+  const persoonlijkeTokenUitQuery = searchParams.get("persoonlijk");
   const [eventData, setEventData] = useState<EventData | null>(null);
   const [lokaleData, setLokaleData] = useState<LokaalEventData | null>(null);
   const [status, setStatus] = useState<LaadStatus>("laden");
+  const [appOrigin, setAppOrigin] = useState("");
   const [beheerToken, setBeheerToken] = useState<string | null>(null);
   const [naam, setNaam] = useState("");
   const [email, setEmail] = useState("");
@@ -50,6 +55,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
   const [persoonlijkeNaam, setPersoonlijkeNaam] = useState<string | null>(null);
   const [persoonlijkeNaamFout, setPersoonlijkeNaamFout] = useState(false);
   const [persoonlijkeToken, setPersoonlijkeToken] = useState<string | null>(null);
+  const [organisatorDeelnemerId, setOrganisatorDeelnemerId] = useState("");
   const [kindNaam, setKindNaam] = useState("");
   const [nieuweKinderItems, setNieuweKinderItems] = useState<
     Record<string, string>
@@ -67,8 +73,10 @@ export default function EventClient({ eventId }: { eventId: string }) {
     await Promise.resolve();
     try {
       const url = new URL(window.location.href);
+      setAppOrigin(url.origin);
       const tokenUitUrl = url.searchParams.get("beheer");
       const persoonlijkeTokenUitUrl = url.searchParams.get("persoonlijk");
+      const heeftPersoonlijkeQuery = url.searchParams.has("persoonlijk");
       let huidigePersoonlijkeToken = isUuid(persoonlijkeTokenUitUrl)
         ? persoonlijkeTokenUitUrl
         : null;
@@ -84,7 +92,10 @@ export default function EventClient({ eventId }: { eventId: string }) {
         } catch (error) {
           console.error("De beheertoken kon niet lokaal worden bewaard.", error);
         }
-      } else {
+      } else if (
+        !url.searchParams.has("beheer") &&
+        !heeftPersoonlijkeQuery
+      ) {
         const opgeslagenToken = window.localStorage.getItem(
           beheerTokenStorageKey(eventId)
         );
@@ -114,10 +125,12 @@ export default function EventClient({ eventId }: { eventId: string }) {
 
       if (
         url.searchParams.has("beheer") ||
-        url.searchParams.has("persoonlijk")
+        (url.searchParams.has("persoonlijk") && !huidigePersoonlijkeToken)
       ) {
         url.searchParams.delete("beheer");
-        url.searchParams.delete("persoonlijk");
+        if (!huidigePersoonlijkeToken) {
+          url.searchParams.delete("persoonlijk");
+        }
         window.history.replaceState(
           null,
           "",
@@ -205,7 +218,11 @@ export default function EventClient({ eventId }: { eventId: string }) {
     return () => {
       actief = false;
     };
-  }, [laadEvent, verversVersie]);
+  }, [
+    laadEvent,
+    verversVersie,
+    persoonlijkeTokenUitQuery,
+  ]);
 
   useEffect(() => {
     if (!bevestigOpnieuwTrekken) {
@@ -242,19 +259,26 @@ export default function EventClient({ eventId }: { eventId: string }) {
         nieuwEmail
       );
       registratieVoltooid = true;
-      setPersoonlijkeToken(token);
-      try {
-        window.localStorage.setItem(
-          persoonlijkeTokenStorageKey(eventId),
-          token
-        );
-      } catch (error) {
-        console.error("De persoonlijke token kon niet lokaal worden bewaard.", error);
+      const isBeheerder = eventData?.isBeheerder === true;
+      const tokenVoorEvent = isBeheerder ? persoonlijkeToken : token;
+      if (!isBeheerder) {
+        setPersoonlijkeToken(token);
+        try {
+          window.localStorage.setItem(
+            persoonlijkeTokenStorageKey(eventId),
+            token
+          );
+        } catch (error) {
+          console.error(
+            "De persoonlijke token kon niet lokaal worden bewaard.",
+            error
+          );
+        }
       }
       const opgehaaldEvent = await haalEventOp(
         eventId,
         beheerToken,
-        token
+        tokenVoorEvent
       );
       if (!opgehaaldEvent) {
         throw new Error("Het event kon na registratie niet worden teruggelezen.");
@@ -304,20 +328,54 @@ export default function EventClient({ eventId }: { eventId: string }) {
   }
 
   async function lootjesTrekken() {
-    if (!beheerToken) {
-      setMelding("Beheertoegang is vereist om lootjes te trekken.");
+    if (!beheerToken && !persoonlijkeToken) {
+      setMelding("Organisatortoegang is vereist om lootjes te trekken.");
       return;
     }
 
     setBezig(true);
     setMelding("");
     try {
-      await trekLootjes(eventId, beheerToken);
+      await trekLootjes(eventId, beheerToken, persoonlijkeToken);
       setMelding("De lootjes zijn getrokken.");
       setVerversVersie((versie) => versie + 1);
     } catch (error) {
       console.error("De lootjes konden niet in Supabase worden getrokken.", error);
       setMelding("De lootjes konden niet worden getrokken.");
+    } finally {
+      setBezig(false);
+    }
+  }
+
+  async function koppelOrganisator(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!beheerToken || !organisatorDeelnemerId) {
+      setMelding("Kies een deelnemer en gebruik de beheertoegang.");
+      return;
+    }
+
+    setBezig(true);
+    setMelding("");
+    try {
+      await stelEventOrganisatorIn(
+        eventId,
+        beheerToken,
+        organisatorDeelnemerId
+      );
+      const opgehaaldEvent = await haalEventOp(
+        eventId,
+        beheerToken,
+        persoonlijkeToken
+      );
+      if (!opgehaaldEvent) {
+        throw new Error("Het event kon na het instellen niet worden teruggelezen.");
+      }
+      setEventData(opgehaaldEvent);
+      setOrganisatorDeelnemerId("");
+      setMelding("De organisator is aan deze deelnemer gekoppeld.");
+    } catch (error) {
+      console.error("De organisator kon niet worden ingesteld.", error);
+      setMelding("De organisator kon niet worden ingesteld.");
     } finally {
       setBezig(false);
     }
@@ -806,7 +864,7 @@ export default function EventClient({ eventId }: { eventId: string }) {
                       </ul>
                     )}
                   </section>
-                  {eventData.isBeheerder && (
+                  {eventData.isBeheerder && beheerToken && (
                     <button
                       onClick={() => void verwijder(deelnemer.id)}
                       disabled={bezig}
@@ -1059,10 +1117,52 @@ export default function EventClient({ eventId }: { eventId: string }) {
             persoonlijkeToken={persoonlijkeToken}
           />
 
-          <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
-            <h2 className="text-xl font-bold">Lootjes trekken</h2>
-            {eventData.isBeheerder ? (
-              <>
+          {eventData.isBeheerder && (
+            <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
+              <h2 className="text-xl font-bold">Lootjes trekken</h2>
+                {!eventData.organisatorIngesteld && beheerToken && (
+                  <form
+                    onSubmit={koppelOrganisator}
+                    className="mt-3 rounded-xl border border-line bg-muted-surface p-3"
+                  >
+                    <label
+                      htmlFor="event-organisator"
+                      className="block text-sm font-semibold"
+                    >
+                      Koppel de organisator aan een deelnemer
+                    </label>
+                    <p className="mt-1 text-sm text-gray-600">
+                      Zo krijgt alleen de organisator extra toegang via de
+                      persoonlijke eventlink.
+                    </p>
+                    <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                      <select
+                        id="event-organisator"
+                        required
+                        value={organisatorDeelnemerId}
+                        onChange={(e) =>
+                          setOrganisatorDeelnemerId(e.target.value)
+                        }
+                        disabled={bezig || deelnemers.length === 0}
+                        className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 py-2"
+                      >
+                        <option value="">Kies de organisator</option>
+                        {deelnemers.map((deelnemer) => (
+                          <option key={deelnemer.id} value={deelnemer.id}>
+                            {deelnemer.naam}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={bezig || !organisatorDeelnemerId}
+                        className="min-h-11 rounded-xl bg-accent px-4 py-2.5 font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+                      >
+                        Organisator instellen
+                      </button>
+                    </div>
+                  </form>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1125,15 +1225,71 @@ export default function EventClient({ eventId }: { eventId: string }) {
                     </table>
                   </div>
                 )}
-              </>
-            ) : (
-              <p className="mt-2 text-gray-600">
-                {eventData.isGetrokken
-                  ? "De lootjes zijn getrokken. Open je persoonlijke link om jouw uitslag te zien."
-                  : "De organisator trekt de lootjes zodra iedereen is geregistreerd."}
-              </p>
-            )}
-          </section>
+                {eventData.isGetrokken && (
+                  <div className="mt-5">
+                    <h3 className="text-lg font-semibold">
+                      Deelbare links naar de centrale eventpagina
+                    </h3>
+                    <p className="mt-1 text-sm text-gray-600">
+                      Deze link opent de centrale eventpagina met de persoonlijke
+                      toegang van de deelnemer.
+                    </p>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full table-fixed border-collapse text-left">
+                        <thead>
+                          <tr>
+                            <th
+                              scope="col"
+                              className="w-2/5 border border-line bg-muted-surface p-2"
+                            >
+                              Deelnemer
+                            </th>
+                            <th
+                              scope="col"
+                              className="w-3/5 border border-line bg-muted-surface p-2"
+                            >
+                              Centrale eventpagina met persoonlijke toegang
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {deelnemers.map((deelnemer) => {
+                            const pad = deelnemer.token
+                              ? `/event/${eventId}?persoonlijk=${encodeURIComponent(deelnemer.token)}`
+                              : null;
+
+                            return (
+                              <tr key={deelnemer.id}>
+                                <td className="border border-line p-2">
+                                  <div>{deelnemer.naam}</div>
+                                  {deelnemer.email && (
+                                    <div className="text-sm text-gray-500">
+                                      {deelnemer.email}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="break-words border border-line p-2">
+                                  {pad && (
+                                    <Link
+                                      href={pad}
+                                      aria-label={`Deelbare centrale eventpagina voor ${deelnemer.naam}`}
+                                      className="inline-flex min-h-11 max-w-full items-center break-all py-2 text-accent underline"
+                                    >
+                                      {appOrigin}
+                                      {pad}
+                                    </Link>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+            </section>
+          )}
         </>
       )}
 
