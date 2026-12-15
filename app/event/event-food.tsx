@@ -551,94 +551,98 @@ export default function EventFood({
                           : "border-line bg-[#FFFDFB]"
                       } ${sleepItemId === item.id ? "opacity-50" : ""}`}
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          title="Sleep om de volgorde of categorie te wijzigen"
-                          draggable={
-                            Boolean(persoonlijkeToken) &&
-                            !bezig &&
-                            !isBewerken
-                          }
-                          onDragStart={(event) => startSleep(event, item.id)}
-                          onDragEnd={() => setSleepItemId(null)}
-                          className={`select-none text-sm text-gray-400 ${
-                            persoonlijkeToken && !isBewerken
-                              ? "cursor-grab"
-                              : ""
-                          }`}
-                        >
-                          ⋮⋮
-                        </span>
-                        <span
-                          title={
-                            magDubbelklikBewerken
-                              ? "Dubbelklik om dit item te wijzigen"
-                              : undefined
-                          }
-                          onDoubleClick={() => {
-                            if (magDubbelklikBewerken) {
-                              beginBewerken(item);
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+                          <span
+                            aria-hidden="true"
+                            title="Sleep om de volgorde of categorie te wijzigen"
+                            draggable={
+                              Boolean(persoonlijkeToken) &&
+                              !bezig &&
+                              !isBewerken
                             }
-                          }}
-                          className={`min-w-0 flex-1 break-words text-sm text-foreground ${
-                            magDubbelklikBewerken ? "cursor-pointer" : ""
-                          }`}
-                        >
-                          {item.naam}
-                        </span>
+                            onDragStart={(event) => startSleep(event, item.id)}
+                            onDragEnd={() => setSleepItemId(null)}
+                            className={`select-none text-sm text-gray-400 ${
+                              persoonlijkeToken && !isBewerken
+                                ? "cursor-grab"
+                                : ""
+                            }`}
+                          >
+                            ⋮⋮
+                          </span>
+                          <span
+                            title={
+                              magDubbelklikBewerken
+                                ? "Dubbelklik om dit item te wijzigen"
+                                : undefined
+                            }
+                            onDoubleClick={() => {
+                              if (magDubbelklikBewerken) {
+                                beginBewerken(item);
+                              }
+                            }}
+                            className={`min-w-0 flex-1 truncate whitespace-nowrap text-sm text-foreground ${
+                              magDubbelklikBewerken ? "cursor-pointer" : ""
+                            }`}
+                          >
+                            {item.naam}
+                          </span>
+                        </div>
 
-                        {item.reserved_by_participant_id === null ? (
-                          <>
-                            <span className="whitespace-nowrap rounded-full bg-[#FFF1EE] px-2.5 py-1 text-xs font-medium text-[#B83B26]">
-                              ⚠️ Nog gezocht
-                            </span>
-                            {persoonlijkeToken && (
-                              <button
-                                type="button"
-                                disabled={bezig}
-                                onClick={() => void reserveerItem(item.id)}
-                                className="min-h-8 whitespace-nowrap rounded-lg border border-[#B83B26] bg-white px-2.5 py-1 text-xs font-semibold text-[#B83B26] hover:bg-[#FFF4E6] disabled:opacity-50"
-                              >
-                                🙋 Ik neem dit mee
-                              </button>
-                            )}
-                          </>
-                        ) : isVanMij ? (
-                          <>
-                            <span className="whitespace-nowrap rounded-full bg-[#FEF0C7] px-2.5 py-1 text-xs font-medium text-[#92400E]">
-                              ★ Gereserveerd door jou (
-                              {bord?.current_participant_name || "deelnemer"})
-                            </span>
-                            {persoonlijkeToken && (
-                              <button
-                                type="button"
-                                disabled={bezig}
-                                onClick={() => beginBewerken(item)}
-                                className="min-h-8 rounded-lg border border-[#B83B26] bg-white px-2.5 py-1 text-xs font-semibold text-[#B83B26] hover:bg-[#FFF4E6] disabled:opacity-50"
-                              >
-                                Wijzigen
-                              </button>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <span className="whitespace-nowrap rounded-full bg-[#E2EBE5] px-2.5 py-1 text-xs font-medium text-[#2D5A27]">
-                              ✓ Gereserveerd door{" "}
-                              {item.reserved_by_name || "een deelnemer"}
-                            </span>
-                            {persoonlijkeToken && (
-                              <button
-                                type="button"
-                                disabled={bezig}
-                                onClick={() => beginBewerken(item)}
-                                className="min-h-8 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-gray-50 disabled:opacity-50"
-                              >
-                                Aanpassen
-                              </button>
-                            )}
-                          </>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2 pl-6 sm:ml-auto sm:pl-0">
+                          {item.reserved_by_participant_id === null ? (
+                            <>
+                              <span className="whitespace-nowrap rounded-full bg-[#FFF1EE] px-2.5 py-1 text-xs font-medium text-[#B83B26]">
+                                ⚠️ Nog gezocht
+                              </span>
+                              {persoonlijkeToken && (
+                                <button
+                                  type="button"
+                                  disabled={bezig}
+                                  onClick={() => void reserveerItem(item.id)}
+                                  className="min-h-8 whitespace-nowrap rounded-lg border border-[#B83B26] bg-white px-2.5 py-1 text-xs font-semibold text-[#B83B26] hover:bg-[#FFF4E6] disabled:opacity-50"
+                                >
+                                  🙋 Ik neem dit mee
+                                </button>
+                              )}
+                            </>
+                          ) : isVanMij ? (
+                            <>
+                              <span className="whitespace-nowrap rounded-full bg-[#FEF0C7] px-2.5 py-1 text-xs font-medium text-[#92400E]">
+                                ★ Gereserveerd door jou (
+                                {bord?.current_participant_name || "deelnemer"})
+                              </span>
+                              {persoonlijkeToken && (
+                                <button
+                                  type="button"
+                                  disabled={bezig}
+                                  onClick={() => beginBewerken(item)}
+                                  className="min-h-8 rounded-lg border border-[#B83B26] bg-white px-2.5 py-1 text-xs font-semibold text-[#B83B26] hover:bg-[#FFF4E6] disabled:opacity-50"
+                                >
+                                  Wijzigen
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <span className="whitespace-nowrap rounded-full bg-[#E2EBE5] px-2.5 py-1 text-xs font-medium text-[#2D5A27]">
+                                ✓ Gereserveerd door{" "}
+                                {item.reserved_by_name || "een deelnemer"}
+                              </span>
+                              {persoonlijkeToken && (
+                                <button
+                                  type="button"
+                                  disabled={bezig}
+                                  onClick={() => beginBewerken(item)}
+                                  className="min-h-8 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-gray-50 disabled:opacity-50"
+                                >
+                                  Aanpassen
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
 
                       {isBewerken && (
