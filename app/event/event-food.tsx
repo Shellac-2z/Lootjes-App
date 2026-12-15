@@ -413,8 +413,8 @@ export default function EventFood({
           <span className="text-sm text-gray-600">{eventNaam}</span>
         </div>
         <p className="mt-1 text-sm text-gray-600">
-          Wie neemt wat mee? Claim een item, voeg iets toe of sleep items tussen
-          categorieën.
+          Wie neemt wat mee? Claim een item, voeg iets toe, tik op een item om
+          het aan te passen of sleep items tussen categorieën.
         </p>
       </header>
 
@@ -534,7 +534,7 @@ export default function EventFood({
                     huidigeDeelnemerId !== null &&
                     item.reserved_by_participant_id === huidigeDeelnemerId;
                   const isBewerken = bewerkenItemId === item.id;
-                  const magDubbelklikBewerken =
+                  const magBewerken =
                     Boolean(persoonlijkeToken) &&
                     !bezig &&
                     !isBewerken &&
@@ -551,8 +551,8 @@ export default function EventFood({
                           : "border-line bg-[#FFFDFB]"
                       } ${sleepItemId === item.id ? "opacity-50" : ""}`}
                     >
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
                           <span
                             aria-hidden="true"
                             title="Sleep om de volgorde of categorie te wijzigen"
@@ -571,76 +571,51 @@ export default function EventFood({
                           >
                             ⋮⋮
                           </span>
-                          <span
+                          <button
+                            type="button"
+                            disabled={!magBewerken}
                             title={
-                              magDubbelklikBewerken
-                                ? "Dubbelklik om dit item te wijzigen"
+                              magBewerken
+                                ? "Klik om dit item aan te passen"
                                 : undefined
                             }
-                            onDoubleClick={() => {
-                              if (magDubbelklikBewerken) {
-                                beginBewerken(item);
-                              }
-                            }}
-                            className={`min-w-0 flex-1 truncate whitespace-nowrap text-sm text-foreground ${
-                              magDubbelklikBewerken ? "cursor-pointer" : ""
+                            onClick={() => beginBewerken(item)}
+                            className={`min-w-0 flex-1 truncate whitespace-nowrap text-left text-sm text-foreground ${
+                              magBewerken
+                                ? "cursor-pointer"
+                                : "cursor-default"
                             }`}
                           >
                             {item.naam}
-                          </span>
+                          </button>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 pl-6 sm:ml-auto sm:pl-0">
+                        <div className="flex shrink-0 items-center gap-2">
                           {item.reserved_by_participant_id === null ? (
-                            <>
-                              <span className="whitespace-nowrap rounded-full bg-[#FFF1EE] px-2.5 py-1 text-xs font-medium text-[#B83B26]">
-                                ⚠️ Nog gezocht
-                              </span>
-                              {persoonlijkeToken && (
-                                <button
-                                  type="button"
-                                  disabled={bezig}
-                                  onClick={() => void reserveerItem(item.id)}
-                                  className="min-h-8 whitespace-nowrap rounded-lg border border-[#B83B26] bg-white px-2.5 py-1 text-xs font-semibold text-[#B83B26] hover:bg-[#FFF4E6] disabled:opacity-50"
-                                >
-                                  🙋 Ik neem dit mee
-                                </button>
-                              )}
-                            </>
+                            persoonlijkeToken && (
+                              <button
+                                type="button"
+                                disabled={bezig}
+                                onClick={() => void reserveerItem(item.id)}
+                                className="min-h-8 whitespace-nowrap rounded-lg border border-[#B83B26] bg-white px-2.5 py-1 text-xs font-semibold text-[#B83B26] hover:bg-[#FFF4E6] disabled:opacity-50"
+                              >
+                                🙋 Ik neem dit mee
+                              </button>
+                            )
                           ) : isVanMij ? (
-                            <>
-                              <span className="whitespace-nowrap rounded-full bg-[#FEF0C7] px-2.5 py-1 text-xs font-medium text-[#92400E]">
-                                ★ Gereserveerd door jou (
-                                {bord?.current_participant_name || "deelnemer"})
-                              </span>
-                              {persoonlijkeToken && (
-                                <button
-                                  type="button"
-                                  disabled={bezig}
-                                  onClick={() => beginBewerken(item)}
-                                  className="min-h-8 rounded-lg border border-[#B83B26] bg-white px-2.5 py-1 text-xs font-semibold text-[#B83B26] hover:bg-[#FFF4E6] disabled:opacity-50"
-                                >
-                                  Wijzigen
-                                </button>
-                              )}
-                            </>
+                            <span
+                              title={bord?.current_participant_name || ""}
+                              className="whitespace-nowrap rounded-full bg-[#FEF0C7] px-2.5 py-1 text-xs font-medium text-[#92400E]"
+                            >
+                              {bord?.current_participant_name || "deelnemer"}
+                            </span>
                           ) : (
-                            <>
-                              <span className="whitespace-nowrap rounded-full bg-[#E2EBE5] px-2.5 py-1 text-xs font-medium text-[#2D5A27]">
-                                ✓ Gereserveerd door{" "}
+                            <span
+                              title={item.reserved_by_name || "een deelnemer"}
+                              className="whitespace-nowrap rounded-full bg-[#E2EBE5] px-2.5 py-1 text-xs font-medium text-[#2D5A27]"
+                            >
                                 {item.reserved_by_name || "een deelnemer"}
-                              </span>
-                              {persoonlijkeToken && (
-                                <button
-                                  type="button"
-                                  disabled={bezig}
-                                  onClick={() => beginBewerken(item)}
-                                  className="min-h-8 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-gray-50 disabled:opacity-50"
-                                >
-                                  Aanpassen
-                                </button>
-                              )}
-                            </>
+                            </span>
                           )}
                         </div>
                       </div>
