@@ -56,3 +56,5 @@ De centrale eventpagina heeft ook een anonieme groepschat. Voer hiervoor `202612
 Voer daarna `20261214205000_chat_afzenderherkenning.sql` uit om eigen berichten rechts en ontvangen berichten links te tonen. Deelnemers-ID's worden hiervoor intern opgeslagen, maar nooit aan andere deelnemers getoond; de chat gebruikt de persoonlijke token om alleen voor de betreffende deelnemer eigen berichten te markeren.
 
 Voer daarna `20261214210800_event_locatie_en_deelnemersnaam.sql` uit. Deze migratie voegt de optionele eventlocatie toe, werkt de eventaanmaak- en metadata-RPC's bij en voegt een token-beveiligde RPC toe om de eigen deelnemersnaam op de centrale eventpagina te tonen. De locatie kan bij het aanmaken worden ingevuld; datum, locatie en cadeaubudget worden daar als aparte kaarten weergegeven.
+
+Voer daarna `20261215113000_eten_drinken_regelen.sql` uit voor de kaart “Eten & drinken regelen”. De migratie maakt de items en reserveringen aan en biedt token-beveiligde RPC's voor toevoegen, reserveren, aanpassen, verwijderen en slepen tussen categorieën.

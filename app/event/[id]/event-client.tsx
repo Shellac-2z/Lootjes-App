@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   beheerTokenStorageKey,
   formatteerCadeauBudget,
@@ -28,6 +34,7 @@ import {
   type LokaalEventData,
 } from "../event-data";
 import EventChat from "../event-chat";
+import EventFood from "../event-food";
 import WishlistText from "../wishlist-text";
 
 type LaadStatus = "laden" | "klaar" | "niet-gevonden" | "fout";
@@ -53,6 +60,8 @@ export default function EventClient({ eventId }: { eventId: string }) {
   const [bewerkKindItemTekst, setBewerkKindItemTekst] = useState("");
   const [bezig, setBezig] = useState(false);
   const [verversVersie, setVerversVersie] = useState(0);
+  const [bevestigOpnieuwTrekken, setBevestigOpnieuwTrekken] = useState(false);
+  const annuleerOpnieuwTrekkenRef = useRef<HTMLButtonElement>(null);
 
   const laadEvent = useCallback(async (isActief: () => boolean) => {
     await Promise.resolve();
@@ -197,6 +206,21 @@ export default function EventClient({ eventId }: { eventId: string }) {
       actief = false;
     };
   }, [laadEvent, verversVersie]);
+
+  useEffect(() => {
+    if (!bevestigOpnieuwTrekken) {
+      return;
+    }
+
+    annuleerOpnieuwTrekkenRef.current?.focus();
+    function sluitBijEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setBevestigOpnieuwTrekken(false);
+      }
+    }
+    document.addEventListener("keydown", sluitBijEscape);
+    return () => document.removeEventListener("keydown", sluitBijEscape);
+  }, [bevestigOpnieuwTrekken]);
 
   async function registreer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1029,13 +1053,25 @@ export default function EventClient({ eventId }: { eventId: string }) {
             persoonlijkeToken={persoonlijkeToken}
           />
 
+          <EventFood
+            eventSlug={eventId}
+            eventNaam={eventNaam}
+            persoonlijkeToken={persoonlijkeToken}
+          />
+
           <section className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-sm sm:p-6">
             <h2 className="text-xl font-bold">Lootjes trekken</h2>
             {eventData.isBeheerder ? (
               <>
                 <button
                   type="button"
-                  onClick={() => void lootjesTrekken()}
+                  onClick={() => {
+                    if (eventData.isGetrokken) {
+                      setBevestigOpnieuwTrekken(true);
+                    } else {
+                      void lootjesTrekken();
+                    }
+                  }}
                   disabled={bezig || deelnemers.length < 2}
                   className="mt-3 min-h-11 w-full rounded-xl bg-accent px-4 py-2.5 text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 sm:w-fit"
                 >
@@ -1104,6 +1140,52 @@ export default function EventClient({ eventId }: { eventId: string }) {
       <p className="mt-4" role="status" aria-live="polite">
         {melding}
       </p>
+      {bevestigOpnieuwTrekken && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="opnieuw-trekken-titel"
+            aria-describedby="opnieuw-trekken-beschrijving"
+            className="w-full max-w-lg rounded-2xl border border-line bg-white p-5 shadow-[0_8px_30px_rgba(26,35,50,0.15)] sm:p-6"
+          >
+            <h2
+              id="opnieuw-trekken-titel"
+              className="text-xl font-bold text-foreground"
+            >
+              Lootjes opnieuw trekken?
+            </h2>
+            <p
+              id="opnieuw-trekken-beschrijving"
+              className="mt-3 text-sm leading-6 text-gray-700"
+            >
+              Weet je zeker dat je de lootjes opnieuw wilt laten trekken?
+              Hierdoor trekt iedereen weer een nieuw lootje.
+            </p>
+            <div className="mt-5 flex flex-col-reverse justify-end gap-2 sm:flex-row">
+              <button
+                type="button"
+                ref={annuleerOpnieuwTrekkenRef}
+                onClick={() => setBevestigOpnieuwTrekken(false)}
+                className="min-h-11 rounded-xl bg-[#B83B26] px-4 py-2.5 font-semibold text-white hover:bg-[#9E2A2B]"
+              >
+                Nee, annuleren
+              </button>
+              <button
+                type="button"
+                disabled={bezig}
+                onClick={() => {
+                  setBevestigOpnieuwTrekken(false);
+                  void lootjesTrekken();
+                }}
+                className="min-h-11 rounded-xl border border-gray-200 bg-gray-100 px-4 py-2.5 font-semibold text-gray-800 hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Ja, lootjes opnieuw trekken
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       </div>
     </main>
   );
